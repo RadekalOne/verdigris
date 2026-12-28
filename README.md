@@ -67,6 +67,10 @@ itself.
 | **Grades** | Everything the survey is made of pays experience - a place charted, a crate searched, evidence read, a question answered, a thing put down, a file closed. A promotion carries more (+6 load) and takes more (+8 health), and puts you back on your feet. |
 | **Feel** | A shot kicks, a hit throws sparks, a kill holds the world for a beat. What you pick up shows as a chip in its rarity colour; a charted place, a piece of evidence, a surprise find and a closed file each get a banner. Unsearched crates glint. Screen shake can be switched off in Options. |
 | **Fighting** | Something that notices you stops and looks first - a `!` goes up over it - and that beat is when the gun comes up. A hit stops it and shoves it back, and a hit during the windup breaks the lunge. Shots at or near a moving thing are led for you (aim help, switchable). Options has **Gentle / Fair / Harsh**; Fair is the default and lets you back away from a Rusted while you shoot. You start with eighteen rounds and three dressings; an empty gun is swung like a club. |
+| **Walls** | A building you can go into is solid. You go round it or in by the door, and so does whatever is chasing you - a building is cover now. |
+| **The fight music** | A second score at 150 to the minute that comes in by layers as a fight gets worse: a pulse when something looks at you, the full band and a brass lead when it comes, a second horn when you are losing. The tune is this survey's own walking theme played fast, and a fight you win ends on a fanfare. Options prints the tune for B♭ trumpet. |
+| **Squaring an account** | A faction you are in the red with will take copper at its post, four a point, to bring you back to nought - never above. A refused theory is no longer a door that locks from the outside. |
+| **Side panels** | They go see-through inside a building, and `U` steps them through solid, see-through and hidden anywhere. |
 | **Walking** | Options (`O`) has both: walk toward the pointer (the default), or classic WASD where W is up the screen. |
 | **Sound** | Music and effects are **synthesised live in the browser** with the Web Audio API. There are no audio files anywhere in this project. Four independent layers — mixer, music, wind, effects — each on its own slider under `O`. The ambience reacts to the hour and the weather, and a reactor hum fades in as you approach Copper Mesa Station. `N` mutes. |
 | **Onboarding** | `H` opens the Field Manual: every control, a Survival table that says what drains each need and how to put it back, plus a checklist that ticks off as you learn the mechanics. A single line at the bottom of the screen tells you the next thing to try. |
@@ -153,13 +157,20 @@ The flats talk on channel three, and the game listens.
   `E`. Most calls are honest: you get supplies, some scrap, and sometimes a survivor's testimony
   that establishes a fact in a case you have already opened. Some calls are **lures** — the voice
   repeats itself and sounds wrong, and answering it puts the Rusted on top of you.
-- **Raids** happen after dark. The band tells you where before they land; if you get there first
-  there is a fight and a prize, and if you do not, the place is simply worse than it was.
+- **Raids** happen after dark. The band tells you where before they land, and the marker counts
+  down. Put all of them down and you are paid in copper, rounds and standing. Leave it and the
+  building is stripped, standing you had earned with whoever kept it slips by one, and any evidence
+  your open file had in there goes to a **raider camp** — marked on the map, three of them round the
+  fire. It is a detour and a fight, and it can never cost you the file.
 - **Convoys** run the road whether or not you are watching. They have headlights, they carry
   freight, and they are on the map while they are moving.
-- **Pressure** builds from what you take and what you kill, and it does not go down on its own. The
-  meter on the right goes Unwatched → Noticed → Hunted → Marked, and at the top of that range
-  something is sent to find you.
+- **Pressure** builds from what you search, read, close and kill, and fades only slowly. The meter
+  on the right goes Unwatched → **Noticed** (one scout walks to where you were) → **Hunted** (patrols
+  of three or four; every other one waits at a building your file still needs) → **Marked** (the same,
+  more often, with a Warden). Putting a whole patrol down is what brings it back. They never come to
+  the field trailer.
+- **Going down** puts you back at the trailer and costs a third of each kind of scrap you were
+  carrying. Never evidence, weapons, rounds, dressings, food or water. The count sits by your grade.
 - **The dial.** `O` → The Flats → **Quiet / Alive / Dangerous**. Quiet leaves the radio and the
   weather and takes the rest away. The eight case files do not change either way.
 
@@ -237,7 +248,8 @@ turning one in from the wrong side of the flats costs you the walk and nothing e
 
 Standing is now visible at the moment of choice. The contract sheet (`B`) names the post each
 contract has to go to, how far away it is, and what your standing with that faction is. A wrong
-theory the Office refuses costs a point of standing with the Ledger; reopening a file costs two.
+theory the Office refuses costs a point of standing with the Ledger, after a free first try on each
+question; reopening a file costs two.
 That is the whole currency now, and it is a door rather than a number.
 
 A contract is settled once. Standing is a currency, and a currency you can earn the same contract
@@ -401,8 +413,8 @@ building is the right one is to go and look.
    file's deductions: *"Why was the maintenance stub cut away with a blade?"* You pick the claim you
    believe and the evidence you are citing for it, and press **ANSWER THE OFFICE**. The right answer
    with the right evidence establishes a new fact and the Office gives you its reasoning. A theory it
-   does not accept is written into the file, and the first mistake on a question costs a point of
-   standing with the Ledger.
+   does not accept is written into the file. The first mistake on a question is free; each one after it
+   costs a point of standing with the Ledger.
 5. When you hold the facts a file needs, the file page offers the **findings it can carry**. Four of
    the eight files carry two readings — *Verdigris was sealed, not evacuated* against *Someone is
    keeping the relay alive on purpose* — and you choose which one goes on the file. The engine used
@@ -437,7 +449,7 @@ src/cases_b.js    cold cases, chapters 3–4
 src/loot.js       loot tables, surprise finds, crafting recipes, where provisions are kept
 src/player.js     movement, needs, dose, inventory, using items, combat maths
 src/dynamic.js    the living flats engine — radio, calls, raids, convoys, pressure
-src/dyn_content.js the words on the band: 30 ambient lines, 18 calls, 8 raids, 5 convoys
+src/dyn_content.js the words on the band: 30 ambient lines, 18 calls, 10 raids, 5 convoys
 src/render.js     canvas rendering — draw order and the frame
 src/gfx_terrain.js  terrain: biome palettes, elevation hillshade, roads, cached tile colour
 src/gfx_props.js    structures: 30 POI silhouettes, ground clutter, containers
@@ -469,6 +481,8 @@ node test/weapons.js
 node test/cases.js
 node test/feel.js
 node test/play.js
+node test/music.js
+node test/threat.js
 ```
 
 `cases.js` validates **the search loop**, because it is the one system in the game that cannot be

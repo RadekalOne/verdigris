@@ -216,7 +216,11 @@ console.log('\n== going down is not a loop ==');
   ok(p.hp > 0, 'you come to (' + p.hp + ')');
   ok(p.water >= 40 && p.food >= 40, 'with water and food in you, so thirst cannot kill you twice in a row');
   ok(Math.abs(p.x - w.start.x * VG.TILE) < 1 && Math.abs(p.y - w.start.y * VG.TILE) < 1, 'at the field trailer');
-  ok(JSON.stringify(bagOf(p)) === pack, 'and nothing in the pack is missing');
+  const was = JSON.parse(pack), is = JSON.parse(JSON.stringify(bagOf(p)));
+  const copper = was.inv ? was.inv.scrap_copper : was.scrap_copper;
+  ok(copper === 6 && p.inv.scrap_copper === 4, 'a third of the scrap is gone (' + copper + ' copper -> ' + p.inv.scrap_copper + ')');
+  const strip = (b) => JSON.stringify(b).replace(/"scrap_[a-z_]+":\d+,?/g, '');
+  ok(strip(was) === strip(is), 'and nothing else is');
   /* a minute at the trailer does not put you straight back down */
   for (let i = 0; i < 60 * 30; i++) VG.updatePlayer(p, 1 / 30, { up: false, down: false, left: false, right: false }, w);
   ok(p.hp > 0, 'and a minute later you are still standing');

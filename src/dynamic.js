@@ -54,6 +54,10 @@ window.VG = window.VG || {};
     nextRaid: 260,
     nextConvoy: 200,
     nextPatrol: 120,
+    patrols: [],         // the people sent to find you
+    huntSeq: 0,
+    raidsWon: 0,
+    raidsLost: 0,
     rng: null,
     seed: 0,
     helped: 0,           // survivors helped
@@ -69,6 +73,13 @@ window.VG = window.VG || {};
        look identical from the outside. */
     stats: { radio: 0, calls: 0, raids: 0, convoys: 0, answered: 0, lured: 0 }
   };
+
+  /* What draws attention, and what eases it. A normal session - searching
+     steadily, a fight every couple of minutes - is Noticed in about eight
+     minutes and Hunted in about seventeen. Putting a patrol down is what
+     brings it back: a patrol that does not report in is a patrol nobody
+     can follow up. */
+  VG.DYN.HEAT = { crate: 0.6, evidence: 2, kill: 3, file: 8, call: -5, raid: -6, scout: -6, patrol: -12, reported: 4, decay: 0.012, afterDown: 12 };
 
   function prof() { return PROFILES[VG.DYN.intensity] || PROFILES.alive; }
   VG.DYN.profile = prof;
@@ -151,6 +162,7 @@ window.VG = window.VG || {};
     D.raids = [];
     D.convoys = [];
     D.heat = 0;
+    D.patrols = []; D.huntSeq = 0; D.raidsWon = 0; D.raidsLost = 0;
     D.helped = 0; D.lured = 0; D.raidsSeen = 0; D.convoysSeen = 0;
     D.raidSeq = 0; D.callSeq = 0; D.convoySeq = 0;
     D.stats = { radio: 0, calls: 0, raids: 0, convoys: 0, answered: 0, lured: 0 };
@@ -353,7 +365,7 @@ window.VG = window.VG || {};
       if (VG.Audio && VG.Audio.clue) VG.Audio.clue();
     }
     if (VG.Help) VG.Help.mark('helped');
-    D.heat = Math.max(0, D.heat - 3 * P.heat);
+    VG.DYN.addHeat(VG.DYN.HEAT.call);
     D.push('call', call.who, 'I am still here. Thank you. Keep the lights off.', { callId: call.id });
     removeCall(D, calls_contains(call));
     return true;
@@ -367,14 +379,17 @@ window.VG = window.VG || {};
   }
 
   /* ---------- hostiles ---------- */
-  function spawnHostiles(world, wx, wy, n, kind) {
+  function spawnHostiles(world, wx, wy, n, kind, reach) {
     if (!world || !world.enemies) return [];
     const made = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * VG.TAU + Math.random() * 0.6;
       const r = 90 + Math.random() * 140;
-      const tx = (wx + Math.cos(a) * r) / VG.TILE;
-      const ty = (wy + Math.sin(a) * r) / VG.TILE;
+      /* nobody is put inside a wall */
+      const at = { x: wx + Math.cos(a) * r, y: wy + Math.sin(a) * r };
+      if (VG.pushOut) VG.pushOut(at, 12, world);
+      const tx = at.x / VG.TILE;
+      const ty = at.y / VG.TILE;
       if (world.inb && !world.inb(Math.floor(tx), Math.floor(ty))) continue;
       const k = kind || 'rusted';
       const id = 'raid' + VG.DYN.raidSeq + '_' + i;
@@ -387,6 +402,8 @@ window.VG = window.VG || {};
         home: { x: tx, y: ty }, loot: null,
         windup: 0, lunge: 0, lungeT: 0, lungeCd: 0, lungeAng: 0
       };
+      e.maxhp = e.hp;
+      if (reach) e.reach = reach;
       world.enemies.push(e);
       made.push(e);
     }
@@ -394,33 +411,233 @@ window.VG = window.VG || {};
   }
   VG.DYN.spawnHostiles = spawnHostiles;
 
-  /* ---------- raids ---------- */
-  VG.DYN.spawnRaid = function (world, p) {
-    const D = VG.DYN;
-    const C = content();
-    if (!C.raids.length) return null;
-    const rng = D.rng;
-    const tmpl = rng.pick(C.raids);
-    const poi = pickPoi(rng, world, p, tmpl.poiTypes, 400, 4200);
-    if (!poi) return null;
-    const raid = {
-      id: 'raid' + (D.raidSeq++),
+  /* They leave. Anybody close enough to be seen going stays, and is just
+     another thing on the flats from then on. */
+  function disperse(world, members, p, all) {
+    for (const e of members) {
+      e.goal = null;
+      if (e.dead) continue;
+      const near = p && VG.dist(p.x, p.y, e.x * VG.TILE, e.y * VG.TILE) < 700;
+      if (near && !all) { e.home = { x: e.x, y: e.y }; e.reach = 300; continue; }
+      const i = world.enemies.indexOf(e);
+      if (i >= 0) world.enemies.splice(i, 1);
+    }
+  }
+
+  /* ---------- the raider camp ---------- */
+  /* Evidence that raiders carried off is not gone. It is in a crate by a
+     fire somewhere out on the flats, the fire is on the map, and there are
+     three of them round it. So an ignored raid costs a walk and a fight,
+     and it can never cost the file. */
+  VG.placeCamp = function (world, clueId, x, y, from) {
+    if (!world || !world.containers) return null;
+    if (!world.camps) world.camps = [];
+    if (world.camps.some((k) => k.clue === clueId)) return null;
+    /* The crate it came out of remembers what it held (takenClue), so where
+       the next file's evidence lands does not depend on whether this was
+       stolen - see VG.placeClues. */
+    for (const c of world.containers) {
+      if (c.clueId === clueId && !c.camp) { c.takenClue = clueId; c.clueId = null; }
+    }
+    world.containers.push({
+      id: 'rc_' + clueId, x: x, y: y, poi: null, tier: 2,
+      opened: false, loot: null, name: 'Raider crate', clueId: clueId, camp: true
+    });
+    const slot = world.containers.length - 1;
+    for (const cl of (world.clues || [])) {
+      if (cl.id === clueId) { cl.x = x; cl.y = y; cl.container = slot; }
+    }
+    /* whoever was guarding the building has nothing left to guard */
+    for (let i = world.enemies.length - 1; i >= 0; i--) {
+      if (world.enemies[i].guardOf === clueId && !world.enemies[i].dead) world.enemies.splice(i, 1);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = 0.5 + i * VG.TAU / 3;
+      const hx = x + 0.5 + Math.cos(a) * 3.6, hy = y + 0.5 + Math.sin(a) * 3.6;
+      world.enemies.push({
+        id: 'rc_' + clueId + '_' + i, x: hx, y: hy, kind: 'rusted', hp: 70, maxhp: 70, dmg: 12,
+        r: 11, aggro: 0, dead: false, loot: null, home: { x: hx, y: hy },
+        guardPoi: 'camp', guardHome: { x: hx, y: hy },
+        windup: 0, lunge: 0, lungeT: 0, lungeCd: 0, lungeAng: 0
+      });
+    }
+    const camp = { clue: clueId, x: x, y: y, from: from || '' };
+    world.camps.push(camp);
+    return camp;
+  };
+
+  /* the camps that still hold something the open file wants */
+  VG.openCamps = function (world, p) {
+    if (!world || !world.camps || !p) return [];
+    const cse = VG.openCase ? VG.openCase(p) : null;
+    return world.camps.filter((k) => !(p.readClues && p.readClues[k.clue]) &&
+      !!cse && cse.clues.some((cl) => cl.id === k.clue));
+  };
+
+  /* open ground, away from any building, the reactor and the trailer */
+  function campSpot(rng, world, poi) {
+    for (let t = 0; t < 200; t++) {
+      const a = rng() * VG.TAU, r = 24 + rng() * (24 + t * 0.4);
+      const x = Math.round(poi.x + Math.cos(a) * r), y = Math.round(poi.y + Math.sin(a) * r);
+      if (x < 8 || y < 8 || x > world.W - 8 || y > world.H - 8) continue;
+      if (world.yard && VG.dist(x, y, world.yard.x, world.yard.y) < 50) continue;
+      if (world.start && VG.dist(x, y, world.start.x, world.start.y) < 20) continue;
+      if (world.biomeAt && VG.BIOME && VG.BIOME[world.biomeAt(x, y)].key === 'refinery') continue;
+      if (world.pois.some((q) => VG.dist(x, y, q.x, q.y) < 9)) continue;
+      return { x: x, y: y };
+    }
+    return null;
+  }
+
+  /* the open file's unread evidence in this building, if there is any */
+  function evidenceAt(world, poi, p) {
+    const cse = p && VG.openCase ? VG.openCase(p) : null;
+    if (!cse) return null;
+    for (const i of (poi.containers || [])) {
+      const c = world.containers[i];
+      if (!c || !c.clueId || (p.readClues && p.readClues[c.clueId])) continue;
+      if (cse.clues.some((cl) => cl.id === c.clueId)) return c.clueId;
+    }
+    return null;
+  }
+
+  /* Raiders go where there is something to take, and near enough that a
+     player who sets off when the band speaks can be there in time. */
+  function raidTarget(rng, world, p, types) {
+    const open = [];
+    for (const q of (world.pois || [])) {
+      if (types && types.length && types.indexOf(q.type) < 0) continue;
+      if (p) {
+        const d = VG.dist(p.x, p.y, q.x * VG.TILE, q.y * VG.TILE);
+        if (d < 700 || d > 2800) continue;
+      }
+      if (!(q.containers || []).some((i) => VG.crateSearchable(world.containers[i], p))) continue;
+      open.push(q);
+    }
+    if (open.length) return rng.pick(open);
+    return pickPoi(rng, world, p, types, 400, 4200);
+  }
+
+  /* About a third of raids are after what the open file is after, when any of
+     it is in reach. Left to chance that was three raids in a hundred, and the
+     camp was a thing nobody would ever see. */
+  VG.DYN.PAPER = 0.35;
+  function paperRaid(rng, world, p, raids) {
+    if (!p || (VG.openCamps(world, p)).length || rng() >= VG.DYN.PAPER) return null;
+    const out = [];
+    for (const q of (world.pois || [])) {
+      const d = VG.dist(p.x, p.y, q.x * VG.TILE, q.y * VG.TILE);
+      if (d < 700 || d > 2800 || !evidenceAt(world, q, p)) continue;
+      for (const t of raids) if ((t.poiTypes || []).indexOf(q.type) >= 0) out.push({ tmpl: t, poi: q });
+    }
+    return out.length ? rng.pick(out) : null;
+  }
+
+  function makeRaid(tmpl, poi) {
+    const warn = tmpl.warn || 55, fight = tmpl.fight || 320;
+    return {
+      id: 'raid' + (VG.DYN.raidSeq++),
+      tmpl: tmpl.id,
       name: tmpl.name || (poi.name + ' raid'),
       text: tmpl.text || 'They are coming.',
       poi: poi,
       x: poi.x * VG.TILE,
       y: poi.y * VG.TILE,
       size: tmpl.size || 4,
-      warn: tmpl.warn || 55,
-      life: (tmpl.warn || 55) + (tmpl.fight || 320),
+      warn: warn,          // seconds before they arrive
+      fight: fight,        // seconds after that until the place is stripped
+      life: warn + fight,
       spawned: false,
       done: false,
+      members: [],
       rep: tmpl.rep || null
     };
+  }
+
+  /* what the marker says about the time left */
+  VG.DYN.raidClock = function (r) {
+    if (!r || typeof r.fight !== 'number') return '';
+    const s = Math.max(0, Math.ceil(r.spawned ? r.life : r.life - r.fight));
+    const t = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+    return r.spawned ? t + ' until it is stripped' : 'they arrive in ' + t;
+  };
+
+  function factionName(id) {
+    const f = (VG.FACTIONS || []).find((x) => x.id === id);
+    return f ? f.name : id;
+  }
+
+  /* everybody who came is down */
+  function raidWon(r, p, world) {
+    const D = VG.DYN, mult = prof().reward;
+    r.done = true;
+    D.raidsWon++;
+    const got = giveItems(p, [['scrap_copper', 2 + r.size], ['ammo_slug', 4]], mult);
+    const xp = Math.round((40 + 10 * r.size) * mult);
+    if (VG.addXp) VG.addXp(p, xp, true); else p.xp += xp;
+    const said = [];
+    for (const k in (r.rep || {})) {
+      const n = Math.abs(r.rep[k]);
+      p.rep[k] = (p.rep[k] || 0) + n;
+      said.push(factionName(k) + ' +' + n);
+    }
+    VG.DYN.addHeat(VG.DYN.HEAT.raid);
+    if (VG.log) VG.log(r.poi.name + ' held. ' + got.join(', ') + '. Survey XP +' + xp + (said.length ? '. ' + said.join(', ') : '') + '.', 'good');
+    D.push('system', 'BAND', r.poi.name + ' is still standing. Whoever that was, thank you.');
+    if (VG.FX) VG.FX.banner('RAID BROKEN', r.poi.name, { sub: said.length ? 'Standing: ' + said.join(', ') : 'They will not try that one again tonight.', color: '#93b45a', hold: 2800 });
+  }
+
+  /* nobody came, or nobody stayed */
+  function raidLost(r, p, world) {
+    const D = VG.DYN;
+    r.done = true;
+    D.raidsLost++;
+    let took = null;
+    const clue = VG.openCamps && !VG.openCamps(world, p).length ? evidenceAt(world, r.poi, p) : null;
+    if (clue) {
+      const at = campSpot(D.rng, world, r.poi);
+      if (at) took = VG.placeCamp(world, clue, at.x, at.y, r.poi.name);
+    }
+    let emptied = 0;
+    for (const i of (r.poi.containers || [])) {
+      const c = world.containers[i];
+      if (!c || c.opened) continue;
+      c.opened = true; c.loot = []; c.surprise = null; c.partial = false;
+      emptied++;
+    }
+    /* Standing you have earned can be lost this way. It never puts you in
+       the red: nobody blames a surveyor for a raid they did not start. */
+    const said = [];
+    for (const k in (r.rep || {})) {
+      if (p && p.rep && p.rep[k] > 0) { p.rep[k] -= 1; said.push(factionName(k) + ' -1'); }
+    }
+    disperse(world, r.members, p, false);
+    const tail = said.length ? ' ' + said.join(', ') + '.' : '';
+    if (took) {
+      const dir = VG.compassDir ? VG.compassDir(took.x - r.poi.x, took.y - r.poi.y) : '';
+      if (VG.log) VG.log('Raiders stripped ' + r.poi.name + ' and carried off evidence your file needs.' + tail, 'bad');
+      D.push('warn', 'BAND', 'They have a fire going ' + dir + ' of ' + r.poi.name + '. They took paper. Who takes paper.');
+      if (VG.FX) VG.FX.banner('EVIDENCE TAKEN', 'Raider camp, ' + dir + ' of ' + r.poi.name, { sub: 'It is marked on your map. Go and get it back.', color: '#d06a4a', hold: 3600 });
+    } else {
+      if (VG.log) VG.log('Raiders stripped ' + r.poi.name + '. ' + (emptied ? 'Nothing is left in the crates.' : 'There was little left to take.') + tail, 'bad');
+      D.push('system', 'BAND', 'The shooting at ' + r.poi.name + ' has stopped. They took what was there.');
+    }
+  }
+
+  VG.DYN.spawnRaid = function (world, p) {
+    const D = VG.DYN;
+    const C = content();
+    if (!C.raids.length) return null;
+    const rng = D.rng;
+    const paper = paperRaid(rng, world, p, C.raids);
+    const tmpl = paper ? paper.tmpl : rng.pick(C.raids);
+    const poi = paper ? paper.poi : raidTarget(rng, world, p, tmpl.poiTypes);
+    if (!poi) return null;
+    const raid = makeRaid(tmpl, poi);
     D.raids.push(raid);
     D.raidsSeen++;
     D.stats.raids++;
-    D.push('warn', 'BAND', raid.name + '. ' + raid.text, { raidId: raid.id });
+    D.push('warn', 'BAND', raid.name + '. ' + raid.text + ' That is ' + poi.name + '.', { raidId: raid.id });
     const P = prof();
     D.nextRaid = P.raid[0] + rng() * (P.raid[1] - P.raid[0]);
     return raid;
@@ -483,23 +700,130 @@ window.VG = window.VG || {};
     const band = (v) => (v >= 75 ? 3 : v >= 45 ? 2 : v >= 20 ? 1 : 0);
     if (band(D.heat) > band(before)) {
       const msgs = [
-        'Someone has written your tag into a ledger. You do not know whose.',
-        'You have been counted twice this week. The Ledger is asking who you are.',
-        'A warband is moving toward your position. The band is carrying names.',
-        'They know your name. The band has stopped being a band.'
+        'Somebody has written your tag down. They have sent one out to look.',
+        'You have been counted twice this week. Patrols are out, and they know what you are looking for.',
+        'They know your name. A Warden is walking with them now.'
       ];
-      const b = band(D.heat);
-      if (b > 0) D.push('warn', 'BAND', msgs[b - 1]);
+      D.push('warn', 'BAND', msgs[band(D.heat) - 1]);
+      /* the first one is not long coming */
+      D.nextPatrol = Math.min(D.nextPatrol, 20);
     }
   };
+
+  /* A kill is noise. Putting down the thing that was sent to find you is
+     not: that is one less pair of eyes, and it is paid when the last of
+     them is down. */
+  VG.DYN.onKill = function (e) {
+    if (e && e.raid) return;
+    VG.DYN.addHeat(VG.DYN.HEAT.kill);
+  };
+
+  /* You went down. As far as anybody out there knows, that is the end of it. */
+  VG.DYN.onDown = function (world) {
+    const D = VG.DYN;
+    for (const pt of D.patrols) disperse(world, pt.members, null, true);
+    D.patrols = [];
+    D.heat = Math.min(D.heat, VG.DYN.HEAT.afterDown);
+    D.nextPatrol = 120;
+  };
+
+  /* ---------- patrols ---------- */
+  /* Noticed: one scout walks to where you were when it was sent.
+     Hunted:  three or four. Every other one walks you down, and learns
+              where you have got to every few seconds. The rest wait at the
+              nearest building your file still needs.
+     Marked:  the same, faster, with a Warden.
+     Never more than one patrol at a time, and never at the trailer. */
+  VG.DYN.REFUGE = 420;
+  VG.DYN.sendPatrol = function (world, p) {
+    const D = VG.DYN, rng = D.rng, lv = VG.DYN.threat().level;
+    if (!lv || !p || !world || !world.enemies) return null;
+    let kind = 'scout', reach = 420;
+    let at = null, poi = null;
+    if (lv >= 2) {
+      kind = 'hunt'; reach = 620;
+      if (D.huntSeq++ % 2 === 1) {
+        const lead = VG.fileLead ? VG.fileLead(p, world) : null;
+        if (lead && !lead.camp && lead.dist > 700) {
+          kind = 'wait'; reach = 300; poi = lead.poi;
+          at = { x: poi.x * VG.TILE, y: poi.y * VG.TILE };
+        }
+      }
+    }
+    for (let i = 0; i < 12 && !at; i++) {
+      const a = rng() * VG.TAU, r = 1000 + rng() * 250;
+      const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
+      if (world.inb && !world.inb(Math.floor(x / VG.TILE), Math.floor(y / VG.TILE))) continue;
+      at = { x: x, y: y };
+    }
+    if (!at) return null;
+    const n = lv === 1 ? 1 : lv === 2 && D.heat < 60 ? 3 : lv === 2 ? 4 : 3;
+    let members = spawnHostiles(world, at.x, at.y, n, 'rusted', reach);
+    if (lv === 3) members = members.concat(spawnHostiles(world, at.x, at.y, 1, 'warden', reach));
+    if (!members.length) return null;
+    const pt = { kind: kind, level: lv, members: members, poi: poi, seen: false, look: 0, life: kind === 'scout' ? 70 : kind === 'wait' ? 260 : 110 };
+    D.patrols.push(pt);
+    if (kind !== 'wait') point(pt, p);
+    const dir = VG.compassDir ? VG.compassDir(at.x - p.x, at.y - p.y) : '';
+    const say = kind === 'scout' ? 'One of them is walking this way from the ' + dir + '.'
+      : kind === 'wait' ? 'A patrol has gone to wait at a ' + (VG.poiTypeName ? VG.poiTypeName(poi.type) : poi.name) + ' your file needs.'
+        : 'A patrol is coming for you from the ' + dir + (lv === 3 ? ', with a Warden.' : '.');
+    if (VG.log) VG.log(say, 'bad');
+    D.push('warn', 'BAND', kind === 'wait' ? 'They are not looking any more. They are waiting.' : 'Movement on the flats, ' + dir + ' of the surveyor.');
+    return pt;
+  };
+
+  /* tell them where you are, spread out a little so they do not stack */
+  function point(pt, p) {
+    pt.look = pt.level >= 3 ? 6 : 12;
+    pt.members.forEach((e, i) => { e.goal = { x: p.x + (i - 1) * 46, y: p.y + (i % 2 ? 30 : -30) }; });
+  }
+
+  function updatePatrols(dt, p, world) {
+    const D = VG.DYN;
+    for (let i = D.patrols.length - 1; i >= 0; i--) {
+      const pt = D.patrols[i];
+      const alive = pt.members.filter((e) => !e.dead);
+      let over = false;
+      if (!alive.length) {
+        over = true;
+        VG.DYN.addHeat(pt.kind === 'scout' ? VG.DYN.HEAT.scout : VG.DYN.HEAT.patrol);
+        if (VG.log) VG.log(pt.kind === 'scout' ? 'The scout will not be reporting in.' : 'That patrol will not be reporting in. The pressure eases.', 'good');
+      } else {
+        pt.life -= dt; pt.look -= dt;
+        const chasing = alive.some((e) => e.aggro > 0);
+        if (chasing) pt.seen = true;
+        if (pt.kind === 'hunt' && pt.look <= 0) point(pt, p);
+        if (pt.life <= 0 && !chasing) {
+          over = true;
+          disperse(world, alive, p, false);
+          if (pt.seen) {
+            VG.DYN.addHeat(VG.DYN.HEAT.reported);
+            D.push('warn', 'BAND', 'They lost the surveyor. They know which way, though.');
+          }
+        }
+      }
+      if (over) {
+        D.patrols.splice(i, 1);
+        const lv = VG.DYN.threat().level;
+        D.nextPatrol = lv >= 3 ? 55 : lv === 2 ? 80 : 100;
+      }
+    }
+    D.nextPatrol -= dt;
+    if (D.nextPatrol > 0 || D.patrols.length || !VG.DYN.threat().level) return;
+    /* the trailer is the one place they do not come, and one fight at a time */
+    const home = world.start && VG.dist(p.x, p.y, world.start.x * VG.TILE, world.start.y * VG.TILE) < VG.DYN.REFUGE;
+    const busy = D.raids.some((r) => r.spawned && VG.dist(p.x, p.y, r.x, r.y) < 900);
+    if (home || busy || !VG.DYN.sendPatrol(world, p)) D.nextPatrol = 10;
+  }
 
   VG.DYN.threat = function () {
     const D = VG.DYN;
     const h = D.heat;
     let level = 0, label = 'Unwatched', detail = 'Nobody is looking for you.', color = '#8a8578';
-    if (h >= 20) { level = 1; label = 'Noticed'; detail = 'Your tag is on a list somewhere.'; color = '#cfcabb'; }
-    if (h >= 45) { level = 2; label = 'Hunted'; detail = 'Something is being sent to find you.'; color = '#d09a4a'; }
-    if (h >= 75) { level = 3; label = 'Marked'; detail = 'They are coming, and they have your name.'; color = '#d06a4a'; }
+    if (h >= 20) { level = 1; label = 'Noticed'; detail = 'A scout is out looking for you.'; color = '#cfcabb'; }
+    if (h >= 45) { level = 2; label = 'Hunted'; detail = 'Patrols hunt you. Put one down to ease it.'; color = '#d09a4a'; }
+    if (h >= 75) { level = 3; label = 'Marked'; detail = 'A Warden leads them. Fight, or get clear.'; color = '#d06a4a'; }
     return { level: level, label: label, detail: detail, color: color, heat: h };
   };
 
@@ -513,7 +837,10 @@ window.VG = window.VG || {};
     }
     for (const r of D.raids) {
       if (r.done) continue;
-      out.push({ x: r.x, y: r.y, kind: 'raid', label: r.name, sub: r.spawned ? 'under attack' : 'incoming' });
+      out.push({ x: r.x, y: r.y, kind: 'raid', label: r.name, sub: VG.DYN.raidClock(r) || (r.spawned ? 'under attack' : 'incoming') });
+    }
+    for (const k of VG.openCamps(world, VG.Player)) {
+      out.push({ x: (k.x + 0.5) * VG.TILE, y: (k.y + 0.5) * VG.TILE, kind: 'camp', label: 'Raider camp', sub: 'holds stolen evidence' });
     }
     for (const v of D.convoys) {
       if (v.done) continue;
@@ -559,7 +886,11 @@ window.VG = window.VG || {};
     if (D.nextRaid <= 0 && P.raid[0]) {
       /* the rusted come out after dark. In daylight the timer rolls over
          again, so the first raid of the night lands soon after dusk. */
-      if (isNight()) {
+      if (D.raids.length) {
+        /* one at a time: a raid you cannot reach because you are at the
+           other one is not a choice */
+        D.nextRaid = 20;
+      } else if (isNight()) {
         VG.DYN.spawnRaid(world, p);
         if (D.nextRaid === Infinity) D.nextRaid = P.raid[0];
       } else {
@@ -569,20 +900,18 @@ window.VG = window.VG || {};
     for (let i = D.raids.length - 1; i >= 0; i--) {
       const r = D.raids[i];
       r.life -= dt;
-      if (!r.spawned && r.life <= r.warn) {
+      if (!r.spawned && r.life <= r.fight) {
         r.spawned = true;
-        const made = spawnHostiles(world, r.x, r.y, r.size, 'rusted');
+        const made = r.members = spawnHostiles(world, r.x, r.y, r.size, 'rusted');
         if (VG.log) VG.log('Raiders hit ' + r.poi.name + '. ' + made.length + ' of them.', 'bad');
         D.push('raid', 'BAND', r.poi.name + ' is under attack. ' + made.length + ' hostiles.', { raidId: r.id });
         if (VG.Audio && VG.Audio.hurt) VG.Audio.hurt();
       }
-      if (r.life <= 0) {
-        if (!r.done) {
-          r.done = true;
-          D.push('system', 'BAND', 'The shooting at ' + r.poi.name + ' has stopped.');
-        }
-        D.raids.splice(i, 1);
-      }
+      if (p && r.spawned && r.members.length && r.members.every((e) => e.dead)) raidWon(r, p, world);
+      /* they do not strip a place somebody is still standing in front of */
+      else if (p && r.spawned && r.life < 20 && VG.dist(p.x, p.y, r.x, r.y) < 560) r.life = 20;
+      else if (r.life <= 0) raidLost(r, p, world);
+      if (r.done) D.raids.splice(i, 1);
     }
 
     /* --- convoys --- */
@@ -602,18 +931,8 @@ window.VG = window.VG || {};
 
     /* --- pressure --- */
     if (P.heat) {
-      D.heat = Math.max(0, D.heat - 0.045 * dt * P.heat);
-      D.nextPatrol -= dt;
-      if (D.heat >= 45 && D.nextPatrol <= 0 && p) {
-        D.nextPatrol = 95 - Math.min(45, D.heat * 0.35);
-        const a = rng() * VG.TAU;
-        const r = 760 + rng() * 320;
-        const wx = p.x + Math.cos(a) * r, wy = p.y + Math.sin(a) * r;
-        const n = D.heat >= 75 ? 5 : D.heat >= 60 ? 4 : 3;
-        const made = spawnHostiles(world, wx, wy, n, 'rusted');
-        if (made.length && VG.log) VG.log('Movement on the flats. Something is looking for you.', 'bad');
-        D.push('warn', 'BAND', 'Movement on the flats. They are working a grid.');
-      }
+      D.heat = Math.max(0, D.heat - VG.DYN.HEAT.decay * dt * P.heat);
+      if (p && world && world.enemies) updatePatrols(dt, p, world);
     } else D.nextPatrol = 120;
 
     /* --- raid hostiles keep a longer leash than the ambient ones --- */
@@ -621,7 +940,7 @@ window.VG = window.VG || {};
       for (const e of world.enemies) {
         if (e.dead || !e.raid) continue;
         const d = VG.dist(p.x, p.y, e.x * VG.TILE, e.y * VG.TILE);
-        if (d < 620) e.aggro = 3.0;
+        if (d < (e.reach || 620)) e.aggro = 3.0;
       }
     }
   };
@@ -635,7 +954,16 @@ window.VG = window.VG || {};
       helped: D.helped,
       lured: D.lured,
       raidsSeen: D.raidsSeen,
-      convoysSeen: D.convoysSeen
+      convoysSeen: D.convoysSeen,
+      raidsWon: D.raidsWon,
+      raidsLost: D.raidsLost,
+      nextRaid: isFinite(D.nextRaid) ? D.nextRaid : null,
+      /* a raid in progress is kept, or closing the tab would be the way
+         to get out of one */
+      raids: D.raids.filter((r) => !r.done && r.tmpl).map((r) => ({
+        tmpl: r.tmpl, poi: r.poi.id, life: r.life, spawned: r.spawned,
+        left: r.members.filter((e) => !e.dead).length
+      }))
     };
   };
 
@@ -648,5 +976,21 @@ window.VG = window.VG || {};
     if (typeof d.lured === 'number') D.lured = d.lured;
     if (typeof d.raidsSeen === 'number') D.raidsSeen = d.raidsSeen;
     if (typeof d.convoysSeen === 'number') D.convoysSeen = d.convoysSeen;
+    if (typeof d.raidsWon === 'number') D.raidsWon = d.raidsWon;
+    if (typeof d.raidsLost === 'number') D.raidsLost = d.raidsLost;
+    if (typeof d.nextRaid === 'number' && prof().raid[0]) D.nextRaid = d.nextRaid;
+    const world = VG.World;
+    for (const s of (world && prof().raid[0] ? (d.raids || []) : [])) {
+      const tmpl = content().raids.find((x) => x.id === s.tmpl);
+      const poi = (world.pois || []).find((q) => q.id === s.poi);
+      if (!tmpl || !poi || !(s.life > 0)) continue;
+      const r = makeRaid(tmpl, poi);
+      r.life = Math.min(r.life, s.life);
+      if (s.spawned) {
+        r.spawned = true;
+        r.members = spawnHostiles(world, r.x, r.y, Math.max(1, Math.min(r.size, s.left || 1)), 'rusted');
+      }
+      D.raids.push(r);
+    }
   };
 })(window.VG);

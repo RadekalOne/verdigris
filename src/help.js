@@ -52,6 +52,7 @@ window.VG = window.VG || {};
         ['F', 'Save'],
         ['H', 'This help'],
         ['O', 'Options: mixer, sound layers, and how alive the flats are'],
+        ['U', 'Side panels: solid, see-through, hidden. They go see-through indoors'],
         ['N', 'Mute or unmute sound'],
         ['ESC', 'Close a panel, or step back outside if you are inside a building']
       ]
@@ -83,6 +84,8 @@ window.VG = window.VG || {};
       'Something you hit stops for a moment and is shoved back, and a hit while it is winding up breaks the lunge. Shooting the thing that is about to jump you is the right answer. A warden is heavier: it barely slows and its lunge cannot be broken.'],
     ['The lunge',
       'When one gets close it stops, and the lane it will travel down is drawn on the ground along the direction it was facing when it stopped. Step out of the lane and it misses. The lane is exactly where it will go - it is not a decoration and it does not lie. It cannot lunge again for a few seconds, so a missed lunge is a free window to shoot.'],
+    ['Buildings are solid',
+      'A building you can go into has walls. Go round it, or in by the marked door on its south side. The things that hunt you go round it too, so a building between you and a Rusted buys you time.'],
     ['They leave what they were made of',
       'A rusted that goes down leaves two to eight units of scrap - copper, cloth, ceramic or gear - and about four on average. A drover leaves about the same, with glass in the pile. A warden leaves about seven, and a few rounds. The contracts ask for exactly this scrap, and the crates used to be the only place any of it came from. The flats are made of the same stuff the crates are made of.'],
     ['Your pack has a limit',
@@ -90,7 +93,13 @@ window.VG = window.VG || {};
     ['Making things (K)',
       'K opens the sheet anywhere. The top half is made by hand where you stand: dressings from cloth, a canteen, and six revolver rounds from two copper. The bottom half needs a workbench, which is inside a building - the depot press, the market stall, the substation bench, the fuel stop bench - and the sheet names the nearest one and the way to it. A bench makes fourteen rounds from the same copper, rifle rounds, shells, and three plain guns.'],
     ['The buildings that hold the evidence are watched',
-      'The buildings a file points you at are not empty. Something is standing in front of them, and it holds its ground: it will not wander off across the flats and leave the door open behind it. Go in prepared.']
+      'The buildings a file points you at are not empty. Something is standing in front of them, and it holds its ground: it will not wander off across the flats and leave the door open behind it. Go in prepared.'],
+    ['Being looked for',
+      'The meter on the right fills when you search crates, read evidence, close files and put things down. Noticed: one scout walks to where you were. Hunted: patrols of three or four, and every other one goes and waits at a building your file still needs. Marked: the same, more often, with a Warden. Putting a whole patrol down eases it a good deal, answering an honest call eases it a little, and they never come to the field trailer.'],
+    ['Raids',
+      'After dark the band names a building before raiders reach it, and the marker counts down. Get there and put all of them down and you are paid in copper, rounds and standing. Leave it and the building is stripped, standing you had earned with whoever kept it slips by one, and if your evidence was in there they take it to a camp. The camp goes on your map with three of them round it. You can always go and take it back.'],
+    ['Going down',
+      'Somebody carries you to the field trailer. It costs a third of each kind of scrap you were carrying - never evidence, weapons, rounds, dressings, food or water - and whoever was hunting you thinks you are dead. The count is kept next to your grade. Contracts take scrap, so hand it in before you go looking for trouble.']
   ];
 
   /* The posts. A contract handed in from anywhere is a checklist, and a
@@ -100,8 +109,10 @@ window.VG = window.VG || {};
       'The Ledger works out of the bank, The Choir out of the chapel, Free Line out of the substation. A post is marked on the map in the colour of the faction, and the contract sheet (press B) says which post a contract has to go to and how far away it is.'],
     ['A contract is handed in at the post',
       'You have to be standing at the building. Turn one in anywhere else and they tell you where their post is and how far it is - nothing is taken and nothing is paid, so trying from the wrong side of the flats costs you nothing but the walk.'],
+    ['Squaring an account',
+      'If your standing with a faction goes below nought they will not discuss a contract with you. They will take copper to square it: four a point, paid at their post, from the top of the contract sheet (B). It brings you back to nought and no higher.'],
     ['Standing is the cost',
-      'A theory the Office refuses costs a point of standing with the Ledger. Reopening a file costs two. Standing decides which contracts a faction will discuss with you at all, so a point of standing is a door rather than a number - and the post is where you spend it.']
+      'The first theory the Office refuses on a question is free; each one after it costs a point of standing with the Ledger. Reopening a file costs two. Standing decides which contracts a faction will discuss with you at all, so a point of standing is a door rather than a number - and the post is where you spend it.']
   ];
 
   /* warnings that outrank the tutorial whenever they apply */

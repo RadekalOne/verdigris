@@ -41,7 +41,8 @@
   .fill-hp i{background:linear-gradient(90deg,#8a3a2a,#d06a4a)}
   .fill-hp{height:11px}
   .fill-hp .num{top:0;font-size:9px;line-height:9px;opacity:.95;text-shadow:0 0 3px #000,0 0 3px #000}
-  .xpbar{height:3px;background:#20251d;border:1px solid var(--line);margin-top:4px}
+  #rep .xpnum{font-size:9px;color:var(--faint);margin-top:2px}
+  .xpbar{height:7px;background:#20251d;border:1px solid var(--line);margin-top:4px}
   .xpbar i{display:block;height:100%;background:var(--amber);transition:width .4s}
   .fill-stam i{background:linear-gradient(90deg,#5d7f3a,#93b45a)}
   .fill-food i{background:linear-gradient(90deg,#8a5a2a,#d09a4a)}
@@ -95,6 +96,20 @@
   .slot.sel{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber) inset}
   .slot .k{position:absolute;left:2px;top:1px;font-size:9px;color:var(--faint)}
   .slot .q{position:absolute;right:2px;bottom:1px;font-size:10px;color:var(--dim)}
+  /* The cards down both sides are for the flats: who is on the radio, who is
+     hunting you, where the water is. In a room none of that is in front of
+     you and all of it is in front of the room. They stand down indoors, and
+     U stands them down outdoors as well. The bars, the bar and the prompt stay. */
+  #hud.compact #rep, #hud.compact #comms, #hud.compact #hints, #hud.compact #threat,
+  #hud.compact #weather, #hud.compact #minimap{display:none !important}
+  /* see-through: still readable, and the room shows through them */
+  #hud.ghost #rep, #hud.ghost #comms, #hud.ghost #hints, #hud.ghost #threat,
+  #hud.ghost #weather, #hud.ghost #minimap{opacity:.34}
+  #hud #rep, #hud #comms, #hud #hints, #hud #threat, #hud #weather, #hud #minimap{transition:opacity .25s}
+  #hud.ghost #hudtip{display:block}
+  #hudtip{position:absolute;left:14px;top:150px;font-size:9px;letter-spacing:.1em;color:var(--faint);
+    background:rgba(12,14,11,.6);padding:1px 7px;display:none}
+  #hud.compact #hudtip{display:block}
   .hbkeys{font-size:10px;letter-spacing:.08em;color:var(--dim);white-space:nowrap;
     background:rgba(12,14,11,.82);padding:2px 9px}
   #log{position:absolute;left:10px;bottom:66px;width:400px;font-size:11px;display:flex;
@@ -107,7 +122,7 @@
   @keyframes fade{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 
   /* ---- radio traffic ---- */
-  #comms{position:absolute;left:10px;top:266px;width:302px;font-size:10px;
+  #comms{position:absolute;left:10px;top:300px;width:302px;font-size:10px;
     background:rgba(12,14,11,.74);border:1px solid var(--line);padding:6px 8px}
   #comms .hdr{color:var(--amber);letter-spacing:.14em;font-size:9px;
     border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:5px;
@@ -285,6 +300,7 @@
     </div>
     <div id="threat" class="card"><div class="t">Unwatched</div><div class="d"></div>
       <div class="meter"><i id="threat-fill"></i></div><div class="prof"></div></div>
+    <div id="hudtip"></div>
     <div id="hotbar"></div>
     <div id="log"></div>
     <div id="coach"><span class="k">NEXT</span><span class="t"></span><span class="x">×</span></div>

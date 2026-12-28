@@ -678,6 +678,26 @@ window.VG = window.VG || {};
         warn: 100,
         fight: 300,
         rep: { 'ledger': -1 }
+      },
+      {
+        id: 'raid_09',
+        name: 'Drawers in the street',
+        text: 'They are turning out drawers. Not food, not copper. Paper.',
+        poiTypes: ['police', 'clinic', 'diner', 'substation'],
+        size: 4,
+        warn: 80,
+        fight: 320,
+        rep: { 'ledger': -1 }
+      },
+      {
+        id: 'raid_10',
+        name: 'A light on the high ground',
+        text: 'Lamps going up a ladder where nobody is posted. They are cutting something loose.',
+        poiTypes: ['radio_tower', 'observatory', 'substation'],
+        size: 4,
+        warn: 100,
+        fight: 340,
+        rep: { 'free_line': -1 }
       }
     ],
     convoys: [

@@ -183,7 +183,7 @@ let raid = null;
 for (let i = 0; i < 40 && !raid; i++) raid = VG.DYN.spawnRaid(world, player);
 ok(!!raid, 'a raid spawns');
 if (raid) {
-  raid.life = raid.warn + 1;
+  raid.life = raid.fight + 1;
   VG.DYN.update(2, player, world);
   ok(world.enemies.length > raidersBefore, 'the raid puts raiders on the map');
   ok(VG.DYN.raids.length >= 1, 'the raid is tracked');
@@ -206,7 +206,7 @@ if (conv) {
 const markers = VG.DYN.markers(world);
 let badMarker = 0;
 for (const m of markers) {
-  if (!['call', 'raid', 'convoy'].includes(m.kind)) badMarker++;
+  if (!['call', 'raid', 'convoy', 'camp'].includes(m.kind)) badMarker++;
   if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) badMarker++;
 }
 ok(badMarker === 0, 'every map marker is well formed (' + markers.length + ')');

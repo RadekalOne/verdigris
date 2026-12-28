@@ -189,6 +189,37 @@ VG.QUESTS = [
   /* The faction whose post this building is, if it is one. */
   VG.postFactionOf = function (poi) { return (poi && poi.post) || null; };
 
+  /* ---------- squaring an account ---------- */
+  /* A theory the Office refuses costs a point with the Ledger, and reopening
+     a file costs two. The first Ledger contract needs a standing of nought -
+     so a surveyor who guessed badly early on went below nought, was told
+     "they will not deal with you", and had no way back except the one thing
+     they were bad at. Standing was a door that locked from the outside.
+
+     A faction will always take scrap to square an account. It is dear, it
+     is paid at their post like everything else, and it only ever brings you
+     back to nought: it cannot be used to buy your way up. */
+  VG.SETTLE = { item: 'scrap_copper', per: 4 };
+  VG.debtWith = function (p, faction) {
+    const r = (p && p.rep && p.rep[faction]) || 0;
+    return r < 0 ? -r : 0;
+  };
+  VG.settleCost = function (p, faction) { return VG.debtWith(p, faction) * VG.SETTLE.per; };
+  /* pays off as many points as the copper covers */
+  VG.settleAccount = function (p, faction, world) {
+    const debt = VG.debtWith(p, faction);
+    if (!debt) return { ok: false, why: 'none' };
+    const place = VG.postPlace ? VG.postPlace(world || VG.World, faction, p) : null;
+    if (!place) return { ok: false, why: 'uncharted' };
+    if (!place.here) return { ok: false, why: 'away', place: place };
+    const have = p.inv[VG.SETTLE.item] || 0;
+    const points = Math.min(debt, Math.floor(have / VG.SETTLE.per));
+    if (points <= 0) return { ok: false, why: 'short', need: VG.SETTLE.per };
+    VG.invRemove(p, VG.SETTLE.item, points * VG.SETTLE.per);
+    p.rep[faction] = (p.rep[faction] || 0) + points;
+    return { ok: true, points: points, left: VG.debtWith(p, faction) };
+  };
+
   /* Is the player standing at this faction's post? */
   VG.atPost = function (world, faction, p) {
     const place = VG.postPlace(world, faction, p);

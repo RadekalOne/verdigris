@@ -66,7 +66,9 @@ window.VG = window.VG || {};
         id: c.id, loot: c.loot, surprise: c.surprise || null
       })),
       discovered: w.pois.filter((q) => q.discovered).map((q) => q.id),
-      dead: w.enemies.filter((e) => e.dead).map((e) => e.id),
+      /* the raiders and patrols are not remade on load, so they are not kept */
+      dead: w.enemies.filter((e) => e.dead && !e.raid).map((e) => e.id),
+      camps: (w.camps || []).map((k) => ({ clue: k.clue, x: k.x, y: k.y, from: k.from })),
       dyn: VG.DYN ? VG.DYN.save() : null
     };
     try {
@@ -90,8 +92,10 @@ window.VG = window.VG || {};
       for (const k in (s.solvedSolutions || {})) if ((s.solvedSolutions[k] || []).length) closed++;
       const total = VG.allCases ? VG.allCases().length : 8;
       const lv = VG.levelForXp ? VG.levelForXp(s.xp || 0) : 1;
-      return 'Notes on file: ' + closed + ' of ' + total + ' cases closed · ' + (d.discovered || []).length +
-        ' places charted · ' + (VG.gradeName ? VG.gradeName(lv) : 'grade ' + lv);
+      const placed = (d.discovered || []).length;
+      return 'Notes on file: ' + closed + ' of ' + total + ' cases closed · ' + placed +
+        (placed === 1 ? ' place' : ' places') + ' charted · ' + (VG.gradeName ? VG.gradeName(lv) : 'grade ' + lv) +
+        (s.downs ? ' · went down ' + (s.downs === 1 ? 'once' : s.downs + ' times') : '');
     } catch (e) { return null; }
   };
 
@@ -138,17 +142,20 @@ window.VG = window.VG || {};
       }
       VG.state.time = d.time || 0;
       const openSet = new Set(d.opened || []);
-      for (const c of VG.World.containers) if (openSet.has(c.id)) c.opened = true;
       const part = {};
       for (const r of (d.partial || [])) part[r.id] = r;
-      for (const c of VG.World.containers) {
-        const r = part[c.id];
-        if (!r || c.opened) continue;
-        c.loot = (r.loot || []).filter((l) => l && VG.item(resolveItem(l.id)))
-          .map((l) => ({ id: resolveItem(l.id), qty: l.qty || 1 }));
-        c.surprise = (r.surprise && VG.item(r.surprise.id)) ? r.surprise : null;
-        c.partial = true;
-      }
+      const restoreCrates = () => {
+        for (const c of VG.World.containers) {
+          if (openSet.has(c.id)) c.opened = true;
+          const r = part[c.id];
+          if (!r || c.opened) continue;
+          c.loot = (r.loot || []).filter((l) => l && VG.item(resolveItem(l.id)))
+            .map((l) => ({ id: resolveItem(l.id), qty: l.qty || 1 }));
+          c.surprise = (r.surprise && VG.item(r.surprise.id)) ? r.surprise : null;
+          c.partial = true;
+        }
+      };
+      restoreCrates();
       const discSet = new Set(d.discovered || []);
       for (const q of VG.World.pois) if (discSet.has(q.id)) q.discovered = true;
       VG.Player = p;
@@ -157,6 +164,10 @@ window.VG = window.VG || {};
          opened crates are restored, because a crate the player already
          emptied is not a crate the evidence can go back into. */
       if (VG.rebuildOpenClues) VG.rebuildOpenClues(VG.World, p);
+      /* what raiders carried off is at their camp, with its watch */
+      for (const k of (d.camps || [])) if (k && VG.placeCamp) VG.placeCamp(VG.World, k.clue, k.x, k.y, k.from);
+      /* again, for the crates that did not exist until just now */
+      restoreCrates();
       /* and the dead come back dead. This has to run after the evidence is
          placed, because placing a file puts its guards into the world -
          and a guard you already killed has to stay killed, or the file

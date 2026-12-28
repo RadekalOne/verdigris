@@ -49,6 +49,12 @@ window.VG = window.VG || {};
     return !!o && !!c && o.id === c.id;
   };
 
+  /* Raiders have this one: it is at their camp and not in a building of the
+     kind the file names. */
+  VG.clueTaken = function (id) {
+    return !!(VG.World && VG.World.camps && VG.World.camps.some((k) => k.clue === id));
+  };
+
   /* The kinds of building a file still needs: the POI type of every clue
      the player has not read yet. A file that needs a Sheriff Post says so,
      and the player goes looking for a sheriff post. */
@@ -57,6 +63,7 @@ window.VG = window.VG || {};
     const out = [];
     for (const cl of (c.clues || [])) {
       if (p && p.readClues && p.readClues[cl.id]) continue;
+      if (VG.clueTaken(cl.id)) continue;
       if (cl.poi && out.indexOf(cl.poi) < 0) out.push(cl.poi);
     }
     return out;
@@ -64,6 +71,49 @@ window.VG = window.VG || {};
 
   /* the kinds of building the open file needs */
   VG.wantedTypes = function (p) { return VG.caseWantedTypes(VG.openCase(p), p); };
+
+  /* Which way to walk. The compass used to name the nearest building of any
+     kind at all, which on a fresh survey was one the file had no use for
+     four times in five, while the case card said only "keep looking".
+
+     This is the nearest building of a kind the file needs that still has
+     something in it to search: a sheriff post you have emptied is not a
+     lead, even if it is the closest one. A building that has not been
+     charted is given as a kind, a direction and a rough distance and never
+     by name - finding out which one it is, and what is in it, is still the
+     player's to do. */
+  VG.fileLead = function (p, world) {
+    if (!p || !world || !world.pois) return null;
+    const want = VG.wantedTypes(p);
+    let best = null, bd = Infinity, camp = null;
+    for (const poi of world.pois) {
+      if (want.indexOf(poi.type) < 0) continue;
+      const left = (poi.containers || []).some((i) => VG.crateSearchable(world.containers[i], p));
+      if (!left) continue;
+      const d = VG.dist(p.x, p.y, poi.x * VG.TILE, poi.y * VG.TILE);
+      if (d < bd) { bd = d; best = poi; }
+    }
+    /* a raider camp holding stolen evidence is a lead like any other */
+    for (const k of (VG.openCamps ? VG.openCamps(world, p) : [])) {
+      const d = VG.dist(p.x, p.y, k.x * VG.TILE, k.y * VG.TILE);
+      if (d < bd) { bd = d; camp = k; }
+    }
+    if (camp) {
+      return {
+        poi: { id: 'camp', type: 'raider_camp', name: 'Raider camp', x: camp.x, y: camp.y, discovered: true, containers: [] },
+        camp: true, kind: 'Raider camp', charted: true, dist: bd, name: 'the raider camp', from: camp.from,
+        dir: VG.compassDir(camp.x * VG.TILE - p.x, camp.y * VG.TILE - p.y), far: Math.round(bd) + 'm'
+      };
+    }
+    if (!best) return null;
+    const kind = VG.poiTypeName(best.type), charted = !!best.discovered;
+    return {
+      poi: best, kind: kind, charted: charted, dist: bd,
+      dir: VG.compassDir(best.x * VG.TILE - p.x, best.y * VG.TILE - p.y),
+      name: charted ? best.name : 'a ' + kind,
+      far: charted ? Math.round(bd) + 'm' : 'about ' + Math.max(50, Math.round(bd / 50) * 50) + 'm'
+    };
+  };
 
   /* The reactor yard is the one place on the map that kills a surveyor who
      walks in unprepared. The Office knows its own plant, so the file says so
@@ -80,6 +130,7 @@ window.VG = window.VG || {};
      of building, because that is the thing the player can act on - the raw
      data key ("search the police") is a note to self, not a lead. */
   VG.clueLead = function (cl) {
+    if (cl && VG.clueTaken(cl.id)) return 'Raiders took this. Their camp is marked on your map (M).';
     const t = VG.poiTypeName(cl && cl.poi);
     return 'Search the ' + t + ' - the Office has not charted which one.';
   };
@@ -186,6 +237,29 @@ window.VG = window.VG || {};
     return out;
   };
 
+  /* What sort of thing a question is still waiting for. "The Office needs 2
+     more facts" told the player how many and nothing they could act on. This
+     says where that kind of evidence is kept, or that it follows from
+     another question - never what it says. It waits until two pieces of the
+     file have been read, so it answers a player who is stuck rather than
+     handing out a shopping list before the first step. */
+  VG.LEAD_AFTER = 2;
+  VG.questionLead = function (cse, ded, p) {
+    if (!cse || !ded || !p) return '';
+    const read = (cse.clues || []).filter((cl) => p.readClues && p.readClues[cl.id]).length;
+    if (read < VG.LEAD_AFTER) return '';
+    const known = p.knownFacts || {}, out = [];
+    for (const id of (ded.inputs || [])) {
+      if (known[id]) continue;
+      const cl = (cse.clues || []).find((x) => x.fact === id);
+      const from = (cse.deductions || []).findIndex((x) => x.output === id);
+      const say = cl ? 'something kept in a ' + VG.poiTypeName(cl.poi)
+        : from >= 0 ? 'the answer to question ' + (from + 1) : '';
+      if (say && out.indexOf(say) < 0) out.push(say);
+    }
+    return out.length ? 'The Office wants ' + out.join(', and ') + '.' : '';
+  };
+
   /* Every question the file asks, from the moment the file opens.
 
      A question used to appear only once the player held every fact it
@@ -208,6 +282,7 @@ window.VG = window.VG || {};
         ready: missing.length === 0,
         done: !!known[d.output],
         missing: missing.length,
+        lead: missing.length ? VG.questionLead(cse, d, p) : '',
         question: VG.questionFor(d.id) || d.label
       });
     }
@@ -219,10 +294,12 @@ window.VG = window.VG || {};
      the evidence and not a pile of everything they happen to know.
 
      A wrong answer is a theory the Office did not accept, and the Office
-     keeps a record of those. Every one of them costs a point of standing
-     with the Ledger: it used to cost a point only the first time on a
-     question, and that made the questions cheap - a player could try every
-     reading and every set of evidence and pay for it once.
+     keeps a record of those. The first on each question is free: having a
+     go at it is how a player learns what the Office means by an answer.
+     Every one after that costs a point of standing with the Ledger. It once
+     worked the other way round - the first cost and the rest were free -
+     and that made the questions cheap: a player could try every reading and
+     every set of evidence and pay for it once.
 
      The Office does not say which half of the answer was wrong. It used to,
      and that turned the question into two independent puzzles: pick the
@@ -244,7 +321,7 @@ window.VG = window.VG || {};
     if (!rightClaim || !sameEvidence) {
       if (!p.rejectedTheories) p.rejectedTheories = {};
       p.rejectedTheories[dedId] = (p.rejectedTheories[dedId] || 0) + 1;
-      const cost = 1;
+      const cost = p.rejectedTheories[dedId] > 1 ? 1 : 0;
       p.rep = p.rep || {};
       p.rep.ledger = (p.rep.ledger || 0) - cost;
       return {

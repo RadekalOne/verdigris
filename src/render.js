@@ -23,9 +23,22 @@ window.VG = window.VG || {};
     window.addEventListener('resize', VG.resize);
   };
 
+  /* How many pixels a frame may draw. The surface used to be the window
+     times the screen's pixel density, up to 2x: on a sharp laptop screen,
+     maximized, that is around eight million pixels a frame, and Rad found
+     the game smooth at half a window and laggy maximized - the cost of a
+     frame follows the pixel count. Past this budget the surface is drawn
+     smaller and the browser scales it up: a little softer on a very big
+     screen, and the same speed at any window size. */
+  VG.RENDER = { maxPixels: 1920 * 1080, minScale: 0.6 };
+  VG.renderScale = function (w, h, density) {
+    const want = Math.min(2, density || 1);
+    const fit = Math.sqrt(VG.RENDER.maxPixels / Math.max(1, w * h));
+    return Math.max(VG.RENDER.minScale, Math.min(want, fit));
+  };
   VG.resize = function () {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
     W = window.innerWidth; H = window.innerHeight;
+    dpr = VG.renderScale(W, H, window.devicePixelRatio || 1);
     cv.width = Math.floor(W * dpr); cv.height = Math.floor(H * dpr);
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -171,7 +171,7 @@ window.VG = window.VG || {};
     if (first) {
       p.containersOpened++;
       VG.addXp(p, VG.XP.crate, true);
-      if (VG.DYN) VG.DYN.addHeat(0.18);
+      if (VG.DYN) VG.DYN.addHeat(VG.DYN.HEAT.crate);
       if (VG.Audio) VG.Audio.open();
       if (VG.Help) VG.Help.mark('searched');
       /* The seed must be different for every crate, including the ones that
@@ -247,6 +247,7 @@ window.VG = window.VG || {};
         if (p.foundClues[cl.caseId].indexOf(cl.id) < 0) p.foundClues[cl.caseId].push(cl.id);
         VG.log('EVIDENCE — ' + cl.name + ': ' + cl.text, 'clue');
         VG.addXp(p, VG.XP.clue, true);
+        if (VG.DYN) VG.DYN.addHeat(VG.DYN.HEAT.evidence);
         if (VG.FX) VG.FX.banner('EVIDENCE', cl.name, { sub: cse ? cse.title + ' · press J to read the file' : '', color: '#7fc4d8', hold: 2600 });
         if (VG.Audio) VG.Audio.clue();
         if (VG.Help) VG.Help.mark('read');
@@ -302,7 +303,7 @@ window.VG = window.VG || {};
     p.solvedSolutions[cse.id].push(s.id);
     if (VG.FX) VG.FX.banner('CASE CLOSED', cse.title, { sub: s.label, color: '#e8b34a', hold: 3600 });
     VG.addXp(p, VG.XP.caseClosed, true);
-    if (VG.DYN) VG.DYN.addHeat(6);
+    if (VG.DYN) VG.DYN.addHeat(VG.DYN.HEAT.file);
     VG.log('CASE CLOSED: ' + cse.title, 'clue');
     if (VG.Audio) VG.Audio.close();
     if (VG.Help) VG.Help.mark('concluded');
@@ -436,6 +437,22 @@ window.VG = window.VG || {};
     e.alert = 0;
     e.aggro = Math.max(e.aggro || 0, 2.2);
     if (e.hp <= 0) VG.killEnemy(e, p);
+  };
+
+  /* How bad is it, for the music: 0 nothing, 1 something is looking at you,
+     2 something is coming, 3 you are losing or it is a Warden or a crowd. */
+  VG.fightLevel = function (p, world) {
+    if (!p || !world || (VG.INT && VG.INT.active)) return 0;
+    let coming = 0, looking = false, warden = false;
+    for (const e of world.enemies) {
+      if (e.dead || !(e.aggro > 0)) continue;
+      if (VG.dist(p.x, p.y, e.x * VG.TILE, e.y * VG.TILE) > 560) continue;
+      if (e.alert > 0) { looking = true; continue; }
+      coming++;
+      if (e.kind === 'warden') warden = true;
+    }
+    if (coming) return (warden || coming >= 3 || p.hp < (p.maxhp || 100) * 0.4) ? 3 : 2;
+    return looking ? 1 : 0;
   };
 
   VG.fire = function (p, world) {
@@ -647,6 +664,16 @@ window.VG = window.VG || {};
             VG.log('Hit by a ' + e.kind + '.', 'bad');
           }
         }
+      } else if (e.goal) {
+        /* sent to find somebody, and has not seen them yet */
+        const gd = VG.dist(ex, ey, e.goal.x, e.goal.y);
+        const step = VG.enemySpeed(e.kind) * 0.8 * dt;
+        if (gd < 40) e.goal = null;
+        else {
+          e.x += (e.goal.x - ex) / gd * step / VG.TILE;
+          e.y += (e.goal.y - ey) / gd * step / VG.TILE;
+        }
+        e.home = { x: e.x, y: e.y };
       } else {
         /* a guard holds its post. It was put on a building because that
            building holds the evidence the player has to go and find, and a
@@ -661,6 +688,12 @@ window.VG = window.VG || {};
         e.y += (e.wy || 0) * speed * dt / VG.TILE;
         const leash = e.guardPoi ? 5.5 : 6;
         if (VG.dist(e.x, e.y, home.x, home.y) > leash) { e.x = home.x; e.y = home.y; }
+      }
+      /* a thing that is hunting you goes round a building the same as you
+         do. One that is only standing at its post is left where it was put. */
+      if ((e.aggro > 0 || e.goal) && VG.pushOut) {
+        const o = { x: e.x * VG.TILE, y: e.y * VG.TILE };
+        if (VG.pushOut(o, e.r || 11, world)) { e.x = o.x / VG.TILE; e.y = o.y / VG.TILE; }
       }
     }
   };
@@ -710,7 +743,7 @@ window.VG = window.VG || {};
     if (!e || e.dead) return;
     e.dead = true;
     p.killed++;
-    if (VG.DYN) VG.DYN.addHeat(1.2);
+    if (VG.DYN) VG.DYN.onKill(e);
     VG.log('A ' + e.kind + ' goes down.', 'good');
     if (VG.FX) {
       VG.FX.wreck(e.x * VG.TILE, e.y * VG.TILE, e.kind);
@@ -728,6 +761,25 @@ window.VG = window.VG || {};
     }
     if (parts.length) VG.log('You take from it: ' + parts.join(', '), 'good');
     if (res.left.length) VG.log('Your pack will not hold the rest.', 'bad');
+  };
+
+  /* What going down costs: a third of each kind of raw scrap in the pack.
+     It used to cost nothing, which made every fight a free try. It never
+     takes evidence, weapons, rounds, dressings, food or water, so nobody
+     wakes up worse off than they can walk away from. */
+  VG.DOWN_SHARE = 1 / 3;
+  VG.downCost = function (p) {
+    const lost = [];
+    for (const id in p.inv) {
+      const it = VG.item(id);
+      if (!it || it.cat !== 'mat') continue;
+      const n = Math.floor(p.inv[id] * VG.DOWN_SHARE + 1e-9);
+      if (n < 1) continue;
+      p.inv[id] -= n;
+      if (p.inv[id] <= 0) delete p.inv[id];
+      lost.push(it.name + (n > 1 ? ' x' + n : ''));
+    }
+    return lost;
   };
 
   VG.onDeath = function (cause) {
@@ -751,8 +803,12 @@ window.VG = window.VG || {};
       /* nothing that was chasing you is still chasing you */
       for (const e of VG.World.enemies) { e.aggro = 0; e.windup = 0; e.lunge = 0; }
       VG.state.bullets.length = 0;
-      VG.log('You come to at the field trailer. Somebody carried you. Nothing in your pack is missing.', 'good');
-      if (VG.FX) { VG.FX.fade(false); VG.FX.banner('RECOVERED', 'The field trailer', { sub: 'Somebody carried you back. The files are where you left them.', color: '#d06a4a', hold: 3000 }); }
+      if (VG.DYN) VG.DYN.onDown(VG.World);
+      const lost = VG.downCost(p);
+      VG.log('You come to at the field trailer. Somebody carried you.', 'good');
+      VG.log(lost.length ? 'Lost on the way: ' + lost.join(', ') + '. Your files, weapons and dressings are all here.'
+        : 'You had no scrap worth taking. Everything is still in your pack.', lost.length ? 'bad' : '');
+      if (VG.FX) { VG.FX.fade(false); VG.FX.banner('RECOVERED', 'The field trailer', { sub: lost.length ? 'A third of your scrap is gone. They think you are dead.' : 'Somebody carried you back. They think you are dead.', color: '#d06a4a', hold: 3400 }); }
       if (VG.autosave) VG.autosave();
     }, 1500);
   };
@@ -840,6 +896,8 @@ window.VG = window.VG || {};
           sprinting: VG.sprint,
           night: VG.isNight(st.time),
           haze: !!(VG.weather && VG.weather.haze),
+          fight: VG.fightLevel(p, world),
+          killed: p.killed || 0,
           reactorNear: Math.max(0, 1 - rd / 2400)
         });
       }
@@ -979,6 +1037,10 @@ window.VG = window.VG || {};
       if (k === 'b') { VG.showPanel(VG.paused ? null : 'contracts'); }
       if (k === 'h' || k === '?' || k === 'f1') { e.preventDefault(); VG.showPanel(VG.paused ? null : 'help'); }
       if (k === 'o') { VG.showPanel(VG.paused ? null : 'options'); }
+      if (k === 'u' && !VG.paused) {
+        const m = VG.setHudMode(VG.hudMode + 1);
+        VG.log(['Side panels solid.', 'Side panels see-through.', 'Side panels hidden.'][m] + ' U changes it.', '');
+      }
       if (k === 'n') {
         const m = VG.Audio ? VG.Audio.toggleMute() : false;
         VG.log(m ? 'Sound muted.' : 'Sound on.', '');
@@ -1059,6 +1121,7 @@ window.VG = window.VG || {};
     if (VG.FX) VG.FX.loadSettings();
     if (VG.loadMoveMode) VG.loadMoveMode();
     if (VG.loadFightMode) VG.loadFightMode();
+    if (VG.loadHudCompact) VG.loadHudCompact();
     if (VG.loadAimAssist) VG.loadAimAssist();
     if (VG.Help) { VG.Help.bind(); VG.Help.render(); }
     /* the notes are kept if the tab is closed or put away mid-survey */
@@ -1077,6 +1140,8 @@ window.VG = window.VG || {};
         VG.Player.deadHandled = false;
         VG.state.time = VG.START_TIME;
       }
+      /* the survey's own tune, the same every time you come back to it */
+      if (VG.Audio && VG.Audio.setTheme) VG.Audio.setTheme(VG.World.seed);
       /* the buildings take their crates inside: this has to run after the
          world exists, or it prepares a world that is about to be thrown away */
       if (VG.INT) VG.INT.prepare(VG.World);
