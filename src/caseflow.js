@@ -88,7 +88,7 @@ window.VG = window.VG || {};
     let best = null, bd = Infinity, camp = null;
     for (const poi of world.pois) {
       if (want.indexOf(poi.type) < 0) continue;
-      const left = (poi.containers || []).some((i) => VG.crateSearchable(world.containers[i], p));
+      const left = (poi.containers || []).some((i) => VG.crateUnseen(world.containers[i], p));
       if (!left) continue;
       const d = VG.dist(p.x, p.y, poi.x * VG.TILE, poi.y * VG.TILE);
       if (d < bd) { bd = d; best = poi; }

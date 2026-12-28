@@ -581,10 +581,9 @@ ok(!!jacket && /wear|equip/i.test(VG.useHint(jacket)), 'armour says it is worn')
 ok(!!tin && /space/i.test(VG.useHint(tin)), 'the verb names the key, not just the action');
 
 /* and the player can be told they are carrying food */
-const hunger = { hotbar: ['wpn_scrap_torch', 'aid_ration_tin', null, null, null], inv: {}, ammo: {} };
-const carried = VG.carriedFood ? VG.carriedFood(hunger) : null;
-ok(!!carried && carried.item.id === 'aid_ration_tin', 'the food in your bar can be found');
-ok(!!carried && carried.slot === 1, 'the food panel can name the slot to press');
+const hunger = { hotbar: ['wpn_scrap_torch', null, null, null, null], inv: { aid_ration_tin: 2 }, ammo: {} };
+ok(VG.needCount(hunger, 'food') === 2, 'food anywhere in the pack is found, in the bar or not');
+ok(VG.needItems(hunger, 'food')[0].id === 'aid_ration_tin', 'the food panel can name it');
 
 /* the coach has to teach the two things that were never taught */
 const helpSrc = fs.readFileSync(path.join(ROOT, 'src/help.js'), 'utf8');
@@ -593,8 +592,8 @@ ok(/id:\s*'ate'/.test(helpSrc), 'the coach has a step that teaches eating');
 ok(/SPACE uses what is in the selected hotbar slot/i.test(helpSrc), 'the coach names the key for the hotbar');
 const uiSrc = fs.readFileSync(path.join(ROOT, 'src/ui.js'), 'utf8');
 ok(/slotinfo/.test(uiSrc), 'the hotbar has a name plate');
-ok(/Press SPACE to eat it/i.test(uiSrc), 'the food panel says the key to press');
-ok(/Go inside and press E on a crate/i.test(uiSrc), 'the food panel says what to do at the building');
+ok(/press G to eat/i.test(uiSrc), 'the food panel says the key to press');
+ok(/Go inside, press E on the crates, then G to eat/i.test(uiSrc), 'the food panel says what to do at the building');
 
 console.log('\n== the room is walked the same way ==');
 /* Indoors the pointer picks the direction too. The room is a room and there

@@ -11,6 +11,7 @@ window.VG = window.VG || {};
   const flags = {
     moved: false,
     searched: false,
+    made: false,
     fired: false,
     entered: false,
     equipped: false,
@@ -36,6 +37,7 @@ window.VG = window.VG || {};
         ['1 - 5', 'Jump straight to a hotbar slot'],
         ['SPACE  /  right click', 'Use the selected item: eat, drink, dress a wound'],
         ['Q', 'Patch up with the best dressing you carry, whatever is selected'],
+        ['G', 'Eat or drink from your pack, whichever you need more'],
         ['M', 'Map. It fills in as you walk']
       ]
     },
@@ -50,6 +52,7 @@ window.VG = window.VG || {};
         ['B', 'Contracts'],
         ['K', 'Make things: rounds and dressings by hand, guns at a bench'],
         ['F', 'Save'],
+        ['T', 'Ask the Office: what to do now, where to go, how a thing works'],
         ['H', 'This help'],
         ['O', 'Options: mixer, sound layers, and how alive the flats are'],
         ['U', 'Side panels: solid, see-through, hidden. They go see-through indoors'],
@@ -65,9 +68,9 @@ window.VG = window.VG || {};
     ['Stamina', 'Sprinting costs 15 a second. Walking costs nothing.',
       'Recover on foot at 5.5 a second, standing still at 12. Never drains while walking slowly.'],
     ['Food', 'Time, and faster while you move.',
-      'Ration Tin (+20) or Survey Office Pack (+35). Craft a Ration Tin from cloth and ceramic at the workbench (K). The panel on the right points at the nearest building that kept provisions - the diner, the market hall, the bunker, the depot.'],
+      'Press G to eat. Ration Tin (+20) or Survey Office Pack (+35). Craft a Ration Tin from cloth and ceramic at the workbench (K). When you are hungry with nothing to eat, the panel on the right and a green ring on the map (M) show the nearest building that still has food - the diner, the market hall, the bunker, the depot.'],
     ['Water', 'Time, and faster while you move. The fastest drain of all.',
-      'Canteen (+25) or Survey Office Pack (+20). Craft a Canteen from ceramic and plastic. Press R at any well or water tower to drink (+35).'],
+      'Press G to drink. Canteen (+25) or Survey Office Pack (+20). Craft a Canteen from ceramic and plastic. Press R at any well or water tower to drink (+35).'],
     ['Health', 'Starvation, dehydration, dose, and the Drovers.',
       'Press Q. It uses the dressing that fits the wound - Field Dressing (+18), Splint Kit (+30), Saline Stim (+45), Surgical Tray (+70). You start with three Field Dressings and K makes two more from two cloth, anywhere. You also heal on your own, about one point a second, as long as food and water are above a quarter and dose is under 40 - so eating and drinking is healing too.'],
     ['Dose', 'The refinery, the reactor yard, ash haze, and rusty well water.',
@@ -87,11 +90,9 @@ window.VG = window.VG || {};
     ['Buildings are solid',
       'A building you can go into has walls. Go round it, or in by the marked door on its south side. The things that hunt you go round it too, so a building between you and a Rusted buys you time.'],
     ['They leave what they were made of',
-      'A rusted that goes down leaves two to eight units of scrap - copper, cloth, ceramic or gear - and about four on average. A drover leaves about the same, with glass in the pile. A warden leaves about seven, and a few rounds. The contracts ask for exactly this scrap, and the crates used to be the only place any of it came from. The flats are made of the same stuff the crates are made of.'],
+      'A rusted that goes down leaves two to eight units of scrap - copper, cloth, ceramic or gear - and about three and a half on average. A drover leaves about the same, with glass in the pile. A warden leaves about seven, and a few rounds. The contracts ask for exactly this scrap, and the crates used to be the only place any of it came from. The flats are made of the same stuff the crates are made of.'],
     ['Your pack has a limit',
-      '140 weight. A crate you cannot empty is not a limit, it is a wall - so when a crate does not fit, what does not fit stays in the crate and you come back for it. Put something down from the Field Kit to make room. The load is printed in the corner when you are carrying too much.'],
-    ['Making things (K)',
-      'K opens the sheet anywhere. The top half is made by hand where you stand: dressings from cloth, a canteen, and six revolver rounds from two copper. The bottom half needs a workbench, which is inside a building - the depot press, the market stall, the substation bench, the fuel stop bench - and the sheet names the nearest one and the way to it. A bench makes fourteen rounds from the same copper, rifle rounds, shells, and three plain guns.'],
+      '140 weight. A crate you cannot empty is not a limit, it is a wall - so when a crate does not fit, what does not fit stays in the crate and you come back for it. Put something down from the Field Kit to make room. What you are paid is always handed over, even when it takes you past the limit. The load is printed in the corner when you are carrying too much.'],
     ['The buildings that hold the evidence are watched',
       'The buildings a file points you at are not empty. Something is standing in front of them, and it holds its ground: it will not wander off across the flats and leave the door open behind it. Go in prepared.'],
     ['Being looked for',
@@ -117,8 +118,8 @@ window.VG = window.VG || {};
 
   /* warnings that outrank the tutorial whenever they apply */
   const ALERTS = [
-    { text: 'Your water is low. The panel on the right points at the nearest well — press R there to drink, or use a canteen from the Field Kit.', when: (p) => p.water <= 40 },
-    { text: 'You are hungry. The panel on the right points at the nearest building that kept provisions — or craft a Ration Tin at the workbench from cloth and ceramic.', when: (p) => p.food <= 30 },
+    { text: (p) => VG.needCount(p, 'thirst') ? 'You are thirsty. Press G to drink from your pack.' : 'Your water is low. ' + VG.waterAdvice(p), when: (p) => p.water <= 40 },
+    { text: (p) => VG.needCount(p, 'food') ? 'You are hungry. Press G to eat from your pack.' : 'You are hungry and have nothing to eat. ' + VG.foodAdvice(p), when: (p) => p.food <= 30 },
     { text: 'Your dose is climbing. Carry a dust filter, or take a chalk draught to cut it.', when: (p) => p.dose >= 60 },
     { text: 'You are exhausted. Stand still and let your stamina come back.', when: (p) => p.stam <= 12 }
   ];
@@ -159,6 +160,21 @@ window.VG = window.VG || {};
     },
     { id: 'searched', keys: ['E'], text: 'Find something to search. Press E when the prompt appears.' },
     {
+      /* only while there is something in the pack to make it from, so the
+         line can be acted on the moment it is read */
+      id: 'made', keys: ['K'],
+      text: 'Scrap is what you make things from. Press K anywhere: two copper makes six rounds, two cloth makes two dressings.',
+      say: () => {
+        const h = VG.handHint(VG.Player);
+        return 'You can make ' + h.make + ' from ' + h.cost + ', right where you stand. Press K.';
+      },
+      when: () => {
+        if (flags.made) return true;
+        const h = flags.searched && VG.handHint ? VG.handHint(VG.Player) : null;
+        return !!(h && h.can);
+      }
+    },
+    {
       id: 'fired', keys: ['mouse', 'left click'],
       text: 'The mouse aims and the left button fires - hold it to keep firing. Point at or near something and the shot is led for you. The round dies at the end of your weapon\'s reach, which the hotbar prints. When something sees you a ! goes up over it: that is your moment to shoot. Hurt? Press Q.'
     },
@@ -168,7 +184,7 @@ window.VG = window.VG || {};
     },
     {
       id: 'ate', keys: ['SPACE', '1-5'],
-      text: 'SPACE uses what is in the selected hotbar slot - a canteen to drink, a dressing to heal, a ration tin to eat. The wheel changes slot. Q heals without changing slot at all.',
+      text: 'SPACE uses what is in the selected hotbar slot - a canteen to drink, a dressing to heal, a ration tin to eat. The wheel changes slot. Q heals and G eats or drinks without changing slot at all.',
       when: () => {
         const p = VG.Player;
         if (!p || !p.hotbar) return false;
@@ -265,20 +281,23 @@ window.VG = window.VG || {};
       const p = VG.Player;
       /* Inside a building the only question that matters is how to get out.
          This outranks the survival nudges: there is no water within reach of
-         a room, so a thirst warning indoors is noise. */
+         a room, so a thirst warning indoors is noise. The exception is a
+         need you can see to where you stand, with what is in the pack. */
       if (VG.INT && VG.INT.active) {
+        if (p && p.food <= 30 && VG.needCount(p, 'food')) return 'You are hungry. Press G to eat from your pack.';
+        if (p && p.water <= 30 && VG.needCount(p, 'thirst')) return 'You are thirsty. Press G to drink from your pack.';
         return 'You are inside. The way out is the lit gap in the far wall — walk into it, or press ESC.';
       }
       /* a survival warning always outranks the tutorial nudge, and it
          outranks a dismissed coach as well: a player who closed the coach
          still has to be told when they are about to die of thirst. */
       if (p) {
-        for (const a of ALERTS) if (a.when(p)) return a.text;
+        for (const a of ALERTS) if (a.when(p)) return typeof a.text === 'function' ? a.text(p) : a.text;
       }
       if (flags.dismissed) return null;
       const s = VG.Help.next();
       if (!s) return null;
-      return s.text;
+      return s.say ? s.say() : s.text;
     },
 
     refresh: function () {
@@ -308,10 +327,17 @@ window.VG = window.VG || {};
       const body = document.getElementById('help-body');
       if (!body) return;
       let h = '';
+      /* Every section is listed at the top, and the list stays there while
+         the page scrolls. This is a thing you look something up in. */
+      const heads = [];
+      const head = (title) => {
+        heads.push(title);
+        return '<h3 data-sec="' + (heads.length - 1) + '" style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">' + title + '</h3>';
+      };
 
       /* controls */
       for (const c of CONTROLS) {
-        h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:14px 0 6px">' + c.group + '</h3>';
+        h += head(c.group);
         h += '<table class="kvtable">';
         for (const r of c.rows) {
           h += '<tr><td class="k">' + VG.htmlEscape(r[0]) + '</td><td>' + VG.htmlEscape(r[1]) + '</td></tr>';
@@ -319,10 +345,27 @@ window.VG = window.VG || {};
         h += '</table>';
       }
 
+      /* making things: near the top, because it is what a player with an
+         empty gun comes here for. The table is read off the recipes. */
+      const recipe = (r) => {
+        const need = Object.keys(r.need).map((k) => r.need[k] + ' ' + VG.item(k).name).join(', ');
+        return '<tr><td class="k">' + VG.htmlEscape(VG.item(r.out).name) + ' x' + r.qty + '</td><td>' + VG.htmlEscape(need) + '</td></tr>';
+      };
+      h += head('Making things');
+      h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
+        'Press K. Scrap comes out of crates and off whatever you put down, and this is what it is for. ' +
+        'The first list is made by hand, anywhere.</p>';
+      h += '<table class="kvtable">' + (VG.craftRecipes || []).filter((r) => r.station !== 'bench').map(recipe).join('') + '</table>';
+      h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:8px 0">' +
+        'The rest needs a workbench. There is one inside every ' + VG.htmlEscape(VG.benchKinds().join(', ').replace(/, ([^,]*)$/, ' and $1')) +
+        ', and those have a hammer on a board beside the door. Inside, it is the pale bench with a vice, under a WORKBENCH sign: walk up and press E. ' +
+        'The map (M) marks the nearest one, and SHOW ME THE WAY in the sheet (K) points you at it.</p>';
+      h += '<table class="kvtable">' + (VG.craftRecipes || []).filter((r) => r.station === 'bench').map(recipe).join('') + '</table>';
+
       /* the walking, in words. It is the one system that changed shape, and
          a player who has not seen it before needs it spelled out rather than
          inferred from a key list. */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:14px 0 6px">Walking</h3>';
+      h += head('Walking');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'The mouse is your heading. Your figure always faces the pointer, and W walks you toward it, so ' +
         'where you are going is the place you are looking. S walks you backward, away from the pointer, and ' +
@@ -333,7 +376,7 @@ window.VG = window.VG || {};
 
       /* the survey loop, in words. This is the game: one file at a time, and
          the evidence is somewhere rather than marked. */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:14px 0 6px">The files</h3>';
+      h += head('The files');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'The Survey Office works one file at a time. The journal (J) names the kind of building the open file ' +
         'needs - a Sheriff Post, a Diner, a Freight Depot - and it does not mark where that building is, because ' +
@@ -344,7 +387,7 @@ window.VG = window.VG || {};
         'and closing it opens the next one, which is somewhere new.</p>';
 
       /* the checklist */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">Getting started</h3>';
+      h += head('Getting started');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' + VG.htmlEscape(HOW) + '</p>';
       h += '<div id="tip-list">';
       for (const s of liveSteps()) {
@@ -356,7 +399,7 @@ window.VG = window.VG || {};
       h += '</div>';
 
       /* the flats */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">The flats</h3>';
+      h += head('The flats');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'Channel three carries traffic from anyone still out there. A distress call puts a marker on your map — ' +
         'walk to it and press E to answer. Some calls are honest and some are a lure, and you cannot tell which from the voice. ' +
@@ -365,7 +408,7 @@ window.VG = window.VG || {};
         'Press O to change how alive the flats are — the story is the same either way.</p>';
 
       /* survival */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">Survival</h3>';
+      h += head('Survival');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'Five needs, and every one of them is a clock. The HUD warns you before a need runs out — and the strip at the bottom of the screen will tell you what to do about it.</p>';
       h += '<table class="kvtable">';
@@ -377,7 +420,7 @@ window.VG = window.VG || {};
       h += '</table>';
 
       /* the flats push back */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">The flats push back</h3>';
+      h += head('The flats push back');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'The flats are not a place you walk through. These are the rules you would otherwise have to learn by being hit by them.</p>';
       h += '<table class="kvtable">';
@@ -388,7 +431,7 @@ window.VG = window.VG || {};
       h += '</table>';
 
       /* the posts */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">The posts</h3>';
+      h += head('The posts');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'The factions are not menus. They are places, and a contract is handed in where the faction keeps its post.</p>';
       h += '<table class="kvtable">';
@@ -399,7 +442,7 @@ window.VG = window.VG || {};
       h += '</table>';
 
       /* shooting */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">Shooting</h3>';
+      h += head('Shooting');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'The rules below are the whole system. Nothing about shooting is guesswork once you know them.</p>';
       h += '<table class="kvtable">';
@@ -410,14 +453,22 @@ window.VG = window.VG || {};
       h += '</table>';
 
       /* audio + misc */
-      h += '<h3 style="color:var(--amber);font-size:12px;letter-spacing:.08em;margin:16px 0 6px">Sound</h3>';
+      h += head('Sound');
       h += '<p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 8px">' +
         'Music and effects are generated live in the browser, so there is nothing to download and nothing to install. Press N to mute, or O for the mixer, where the music, the wind and the effects are set separately — the wind is its own layer, so you can keep the music and drop the moving air. The mix follows the hour and the weather, and the reactor hum fades in as you approach Copper Mesa Station.</p>';
 
       h += '<div style="height:12px"></div>';
       h += '<div class="btn" id="help-reset">RESET TUTORIAL</div>';
 
-      body.innerHTML = h;
+      body.innerHTML = '<div id="help-index">' +
+        heads.map((t, i) => '<span data-jump="' + i + '">' + t + '</span>').join('') + '</div>' + h;
+      body.querySelectorAll('[data-jump]').forEach((e) => {
+        e.onclick = function () {
+          const to = body.querySelector('[data-sec="' + e.getAttribute('data-jump') + '"]');
+          const bar = document.getElementById('help-index');
+          if (to) body.scrollTop = to.offsetTop - body.offsetTop - (bar ? bar.offsetHeight : 0) - 6;
+        };
+      });
       body.setAttribute('data-filled', '1');
       lastSig = liveSteps().map((s) => (flags[s.id] ? '1' : '0')).join('') + (flags.dismissed ? 'd' : '');
       const rb = document.getElementById('help-reset');

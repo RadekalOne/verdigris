@@ -110,14 +110,22 @@ window.VG = window.VG || {};
   }
 
   /* ---------- radio log ---------- */
+  VG.DYN.LOUD = { call: 'SOMEBODY IS CALLING', raid: 'RAID', warn: 'WARNING' };
   VG.DYN.push = function (kind, who, text, extra) {
     const m = { kind: kind || 'ambient', who: who || '', text: text || '', at: clock() };
     if (extra) for (const k in extra) m[k] = extra[k];
     VG.DYN.messages.push(m);
     while (VG.DYN.messages.length > 80) VG.DYN.messages.shift();
-    if (kind === 'call' || kind === 'raid' || kind === 'warn') {
-      if (VG.log) VG.log('[RADIO] ' + (who ? who + ': ' : '') + text, kind === 'raid' ? 'bad' : 'clue');
+    /* Rad: "easy to miss since there is no sound or any type of alert". The
+       ones that ask something of the player come up under the compass with a
+       sound of their own. The rest is the band talking, and gets a breath of
+       static and a lit card. */
+    const loud = VG.DYN.LOUD[kind];
+    if (loud) {
+      if (VG.FX && VG.FX.radioAlert) VG.FX.radioAlert(loud, who, text, kind);
+      else if (VG.log) VG.log('[RADIO] ' + (who ? who + ': ' : '') + text, kind === 'raid' ? 'bad' : 'clue');
     }
+    if (VG.Audio && VG.Audio.radio) VG.Audio.radio(!loud ? 'chatter' : kind === 'call' ? 'call' : 'warn');
     return m;
   };
 

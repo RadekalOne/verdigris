@@ -461,7 +461,7 @@ window.VG = window.VG || {};
        behind a slot box. This is the whole difference between a room you can
        leave and a room you are trapped in because you cannot find the way
        out. */
-    MARGIN_BOTTOM: 130,
+    MARGIN_BOTTOM: 144,
     /* After you step out, the door must not immediately offer to take you
        back in. Being pushed straight back inside the moment you leave is the
        most confusing thing this game can do to you. */
@@ -637,6 +637,9 @@ window.VG = window.VG || {};
 
   /* The workbench. A recipe that needs a bench is made at one, and a bench
      is a place you walk to - the flats do not keep a bench in your pack. */
+  INT.benchRect = function (tpl) {
+    return ((tpl && tpl.furn) || []).find((g) => g.k === 'bench') || null;
+  };
   INT.benchAtRoom = function (tpl) {
     if (!tpl || !tpl.bench) return null;
     return { x: tpl.bench[0], y: tpl.bench[1], name: tpl.benchName || 'workbench' };
@@ -673,6 +676,7 @@ window.VG = window.VG || {};
     if (VG.log) {
       VG.log(tpl.flavour, 'clue');
       VG.log('Inside: ' + tpl.title + '. The way out is the lit gap in the far wall - walk into it, or press ESC.', '');
+      if (tpl.bench) VG.log('There is a workbench in here, under the WORKBENCH sign. Press E beside it to make things.', 'good');
     }
     if (VG.Audio) VG.Audio.open();
     if (VG.Help) VG.Help.mark('entered');
@@ -780,6 +784,9 @@ window.VG = window.VG || {};
       if (!INT.canReach(tpl, p, c, d)) continue;
       if (d < bd) { bd = d; best = { kind: 'container', obj: c, dist: d }; }
     }
+    /* the bench, when there is no crate in reach to search first */
+    const b = !best && VG.benchAt ? VG.benchAt(p, VG.World) : null;
+    if (b) return { kind: 'bench', obj: b, dist: VG.dist(p.x, p.y, b.x, b.y) };
     return best;
   };
 

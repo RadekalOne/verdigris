@@ -25,8 +25,10 @@ window.VG = window.VG || {};
     if (!box) return;
     const d = el('div', cls || '', msg);
     box.appendChild(d);
-    while (box.children.length > 7) box.removeChild(box.firstChild);
-    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 11000);
+    while (box.children.length > 4) box.removeChild(box.firstChild);
+    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 14000);
+    /* bad news and evidence are worth a glance; the rest is a record */
+    if ((cls === 'bad' || cls === 'clue') && VG.Audio && VG.Audio.notice) VG.Audio.notice(cls === 'bad');
   };
 
   VG.showPanel = function (id) {
@@ -44,6 +46,7 @@ window.VG = window.VG || {};
     if (id === 'map') VG.renderMap();
     if (id === 'codex') VG.renderCodex();
     if (id === 'craft') VG.renderCraft();
+    if (id === 'ask' && VG.renderAsk) { VG.Ask.cur = 'now'; VG.Ask.step = 0; VG.renderAsk(); }
     if (id === 'contracts') VG.renderContracts();
     if (id === 'options') VG.renderOptions();
   };
@@ -125,8 +128,9 @@ window.VG = window.VG || {};
     const warn = document.getElementById('needs-warn');
     if (warn) {
       const msgs = [];
-      if (p.water <= 30) msgs.push('water low');
-      if (p.food <= 30) msgs.push('food low');
+      const carry = (stat) => (VG.needCount ? VG.needCount(p, stat) : 0);
+      if (p.water <= 30) msgs.push(carry('thirst') ? 'thirsty — press G to drink (' + carry('thirst') + ')' : 'water low — find a well, press R');
+      if (p.food <= 30) msgs.push(carry('food') ? 'hungry — press G to eat (' + carry('food') + ')' : 'food low — nothing to eat in your pack');
       if (p.dose >= 55) msgs.push('dose high');
       if (p.stam <= 15) msgs.push('exhausted');
       /* A wound says what to press. The dressing was in the pack the whole
@@ -180,6 +184,7 @@ window.VG = window.VG || {};
       /* inside a building the tile coordinates mean nothing on the map, so
          the readout names the room instead */
       if (VG.INT && VG.INT.active) {
+        if (VG.trackTarget) VG.trackTarget(p, world);   /* arriving ends it */
         /* Inside a building the compass has to answer the only question
            that matters: which way is the door. */
         let sub = '';
@@ -203,6 +208,9 @@ window.VG = window.VG || {};
         } else if (tgt) {
           sub = ' · ' + VG.htmlEscape(tgt.poi.name) + ' ' + Math.round(VG.dist(p.x, p.y, tgt.poi.x * VG.TILE, tgt.poi.y * VG.TILE)) + 'm';
         }
+        /* the player asked to be shown the way to something */
+        const tb = VG.trackTarget ? VG.trackTarget(p, world) : null;
+        if (tb) sub = ' · ' + tb.label + ': ' + VG.htmlEscape(tb.poi.name) + ' <b>' + tb.dir + '</b> ' + Math.round(tb.dist) + 'm';
         c.innerHTML = '<b>' + facing + '</b> ' + Math.round(p.x / VG.TILE) + ', ' + Math.round(p.y / VG.TILE) + sub;
       }
     }
@@ -225,7 +233,7 @@ window.VG = window.VG || {};
        under the rep card and never move. */
     const cl = document.getElementById('comms-list');
     if (cl) {
-      const msgs = VG.DYN ? VG.DYN.recent(4) : [];
+      const msgs = VG.DYN ? VG.DYN.recent(3) : [];
       const last = msgs.length ? msgs[msgs.length - 1] : null;
       const key = last ? (msgs.length + '|' + last.at + '|' + last.text) : '0';
       if (key !== lastCommsKey) {
@@ -239,6 +247,9 @@ window.VG = window.VG || {};
               VG.htmlEscape(m.who) + '</b> ' + VG.htmlEscape(m.text) + '</div>';
           }
           cl.innerHTML = h;
+          /* light the card: new words in it should catch the eye */
+          const card = document.getElementById('comms');
+          if (card) { card.classList.remove('new'); void card.offsetWidth; card.classList.add('new'); }
         }
       }
       const band = document.getElementById('comms-band');
@@ -287,20 +298,27 @@ window.VG = window.VG || {};
     const fh = document.getElementById('foodhint');
     let foodShown = false;
     if (fh) {
-      const hungry = p.food <= 55;
-      const carried = VG.carriedFood ? VG.carriedFood(p) : null;
-      const cf = (hungry && !carried && VG.closestFood) ? VG.closestFood(p, world) : null;
-      if (carried) {
+      const hungry = p.food <= VG.HUNGRY;
+      const food = hungry ? VG.needItems(p, 'food') : [];
+      const cf = (hungry && !food.length && VG.closestFood) ? VG.closestFood(p, world) : null;
+      if (hungry) {
         fh.style.display = 'block';
         foodShown = true;
-        fh.innerHTML = '<div class="t">' + VG.htmlEscape(carried.item.name) + ' in your bar</div>' +
-          '<div class="d">Press SPACE to eat it. Press ' + (carried.slot + 1) + ' to pick that slot.</div>';
-      } else if (cf) {
-        fh.style.display = 'block';
-        foodShown = true;
-        fh.innerHTML = '<div class="t">' + VG.htmlEscape(cf.poi.name) + ' · ' + Math.round(cf.dist) + 'm ' + cf.dir + '</div>' +
-          '<div class="d">' + VG.htmlEscape(cf.note || 'Provisions were kept there.') +
-          ' Go inside and press E on a crate.</div>';
+        let t, d;
+        if (food.length) {
+          t = 'Hungry · press G to eat';
+          d = VG.needCount(p, 'food') + ' in your pack: ' + food.map((it) => it.name).join(', ') + '.';
+        } else if (cf && cf.here) {
+          t = 'Food · in this building';
+          d = 'Press E at the marked crate, then G to eat.';
+        } else if (cf) {
+          t = 'Food · ' + cf.poi.name + ' · ' + Math.round(cf.dist) + 'm ' + cf.dir;
+          d = (cf.note || 'Provisions were kept there.') + ' Go inside, press E on the crates, then G to eat. It is marked on the map (M).';
+        } else {
+          t = 'Food · the stores are empty';
+          d = 'A workbench makes a Ration Tin from cloth and ceramic (K).';
+        }
+        fh.innerHTML = '<div class="t">' + VG.htmlEscape(t) + '</div><div class="d">' + VG.htmlEscape(d) + '</div>';
       } else {
         fh.style.display = 'none';
       }
@@ -390,8 +408,11 @@ window.VG = window.VG || {};
           VG.htmlEscape(selIt.name) + '</b>' +
           (hint ? ' <span class="act">' + VG.htmlEscape(hint) + '</span>' : '') + '</div>';
       }
+      const hand = VG.handHint ? VG.handHint(p) : null;
+      const kText = !hand ? 'make things'
+        : (hand.can ? '<b>make ' + hand.make + '</b> from ' + hand.cost : hand.make + ' from ' + hand.cost);
       const hbh = plate + '<div class="slots">' + h + '</div>' +
-        '<div class="hbkeys">WHEEL or Z / X — switch &nbsp;·&nbsp; Q — patch up &nbsp;·&nbsp; K — make things</div>';
+        '<div class="hbkeys">WHEEL or Z / X — switch &nbsp;·&nbsp; Q — patch up &nbsp;·&nbsp; G — eat / drink &nbsp;·&nbsp; K — ' + kText + ' &nbsp;·&nbsp; <b>T — ask for help</b></div>';
       if (hb._h !== hbh) { hb._h = hbh; hb.innerHTML = hbh; }
     }
 
@@ -415,6 +436,14 @@ window.VG = window.VG || {};
 
   VG.htmlEscape = function (s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
+
+  /* Where a hungry player with nothing to eat should walk, for both maps.
+     The same building the card on the right names, charted or not. */
+  VG.foodMark = function (p, world) {
+    if (!p || p.food > VG.HUNGRY || VG.needCount(p, 'food')) return null;
+    const cf = VG.closestFood(p, world);
+    return cf ? cf.poi : null;
   };
 
   /* ================= minimap ================= */
@@ -454,6 +483,16 @@ window.VG = window.VG || {};
       }
       g.fillStyle = poi.tier >= 2 ? '#e8b34a' : '#8a8578';
       g.fillRect(poi.x * k - 1, poi.y * k - 1, 2.5, 2.5);
+    }
+    const bm = VG.trackTarget ? VG.trackTarget(VG.Player, world) : null;
+    if (bm) {
+      g.strokeStyle = '#f0b64a'; g.lineWidth = 1.5;
+      g.strokeRect(bm.poi.x * k - 4, bm.poi.y * k - 4, 8, 8);
+    }
+    const fm = VG.foodMark(VG.Player, world);
+    if (fm) {
+      g.strokeStyle = '#a9d06a'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(fm.x * k, fm.y * k, 4, 0, VG.TAU); g.stroke();
     }
     // clues: only the ones actually recovered read as cyan. A clue that has
     // not been found is not marked at all - it is a place to look for, and
@@ -536,7 +575,7 @@ window.VG = window.VG || {};
       h += '<div class="listitem" data-use="' + id + '"><div class="n rar' + it.rarity + '">' +
         VG.htmlEscape(it.glyph) + '  ' + VG.htmlEscape(it.name) + ' <span class="muted">x' + n + '</span></div>' +
         '<div class="d">' + VG.htmlEscape(it.desc) + '</div>' +
-        '<div class="meta">' + it.cat + ' · ' + it.val + ' scrap · ' + (it.w || 1) + ' load' +
+        '<div class="meta">' + it.cat + ' · ' + (it.w || 1) + ' load' +
         (verb ? ' · ' + verb : '') + mods + passive + act +
         ' · <span class="do" data-drop="' + id + '">put down</span></div></div>';
     }
@@ -892,6 +931,33 @@ window.VG = window.VG || {};
        point at the evidence - that is the whole point - but it can say what
        kind of place to walk to. */
     const wanted = VG.wantedTypes(p);
+    /* workbenches: the nearest one always, and any you have been to */
+    const nearB = VG.nearestBench(p, w);
+    for (const poi of w.pois) {
+      const nearest = !!nearB && nearB.poi === poi;
+      if (!VG.hasBench(poi) || !(nearest || poi.discovered)) continue;
+      const bx = poi.x * k, by = poi.y * k;
+      g.fillStyle = '#0d100c'; g.fillRect(bx - 7, by - 21, 14, 13);
+      g.strokeStyle = '#f0b64a'; g.lineWidth = 1; g.strokeRect(bx - 6.5, by - 20.5, 13, 12);
+      g.fillStyle = '#c59a5e'; g.fillRect(bx - 1, by - 15, 2.4, 6);
+      g.fillStyle = '#d8dfe0'; g.fillRect(bx - 4, by - 18, 8, 3);
+      if (!nearest) continue;
+      g.font = '10px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.strokeStyle = '#0d100c';
+      g.strokeText('nearest workbench', bx + 11, by - 14);
+      g.fillStyle = '#f0b64a';
+      g.fillText('nearest workbench', bx + 11, by - 14);
+    }
+    const fm = VG.foodMark(p, w);
+    if (fm) {
+      g.strokeStyle = '#a9d06a'; g.lineWidth = 2;
+      g.beginPath(); g.arc(fm.x * k, fm.y * k, 8, 0, VG.TAU); g.stroke();
+      g.font = '10px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.strokeStyle = '#0d100c';
+      g.strokeText('food', fm.x * k - 11, fm.y * k);
+      g.fillStyle = '#a9d06a';
+      g.fillText('food', fm.x * k - 11, fm.y * k);
+    }
     for (const poi of w.pois) {
       /* water is public infrastructure — the Survey Office map knows where the
          wells and the towers are, so they are on the map from the start */
@@ -1024,7 +1090,11 @@ window.VG = window.VG || {};
     /* the bench you are standing at, or the truth that there is not one */
     const bench = VG.benchAt(p, VG.World);
     const st = $('#craft-station');
-    if (st) st.textContent = bench ? bench.name : 'no bench in reach';
+    const nb = !bench && VG.nearestBench ? VG.nearestBench(p, VG.World) : null;
+    if (st) {
+      st.textContent = bench ? bench.name : 'no bench in reach' +
+        (nb ? ' — nearest: ' + nb.poi.name + ', ' + Math.round(nb.dist) + 'm ' + nb.dir : '');
+    }
     /* The sheet used to be one flat list of names. It did not say what a
        thing was for, which of them you could make right now, or where a
        bench was - so it read as a list of things you could not do. It is in
@@ -1067,15 +1137,34 @@ window.VG = window.VG || {};
     let benchNote;
     if (bench) benchNote = 'You are at the ' + VG.htmlEscape(bench.name) + '. Everything below can be made here.';
     else {
-      const nb = VG.nearestBench ? VG.nearestBench(p, VG.World) : null;
-      benchNote = 'These need a workbench, and a bench is inside a building: go in, stand near it, press K.' +
-        (nb ? ' <b style="color:var(--ink)">Nearest: ' + VG.htmlEscape(nb.poi.name) + ', ' + Math.round(nb.dist) + 'm ' + nb.dir + '.</b>' : '');
+      benchNote = '<canvas id="bench-pic" width="176" height="80" style="float:left;margin:2px 12px 6px 0;border:1px solid var(--line2)"></canvas>' +
+        'These need a workbench. It looks like this, and has a WORKBENCH sign over it. You find one inside every ' +
+        VG.htmlEscape(VG.benchKinds().join(', ').replace(/, ([^,]*)$/, ' and $1')) + ': look for the hammer beside the door. Walk up to it and press E.' +
+        (nb ? '<br><span class="btn prim" data-track="1" style="margin-top:7px">' +
+          (VG.track === 'bench' ? 'STOP SHOWING THE WAY' : 'SHOW ME THE WAY') + '</span> ' + VG.htmlEscape(nb.poi.name) + ', ' + Math.round(nb.dist) + 'm ' + nb.dir : '') +
+        '<span style="display:block;clear:both"></span>';
     }
     let h = '<p class="muted" style="font-size:10px;line-height:1.6;margin:0 0 4px">Scrap comes from crates and from what you put down. ' +
       'Green is what you have enough of; red is what you are short of.</p>';
     h += section('BY HAND — ANYWHERE', 'Made where you stand, from what is in your pack.', hand);
     h += section('AT A WORKBENCH', benchNote, benchR);
     body.innerHTML = h;
+    /* the same drawing the room uses */
+    const pic = document.getElementById('bench-pic');
+    if (pic && pic.getContext && VG.GFX && VG.GFX.paintBench) {
+      const g = pic.getContext('2d');
+      g.fillStyle = '#585851'; g.fillRect(0, 0, pic.width, pic.height);
+      g.scale(2.4, 2.4);
+      VG.GFX.paintBench(g, 7, 4, 58, 26);
+    }
+    body.querySelectorAll('[data-track]').forEach((e) => {
+      e.onclick = () => {
+        VG.track = VG.track === 'bench' ? null : 'bench';
+        if (!VG.track) { VG.renderCraft(); return; }
+        VG.log('The strip at the top of the screen now points at the nearest workbench, and the small map marks it.', 'good');
+        VG.closePanel();
+      };
+    });
     body.querySelectorAll('[data-craft]').forEach((e) => {
       e.onclick = () => {
         const r = VG.craftRecipes.find((x) => x.id === e.getAttribute('data-craft'));
@@ -1312,10 +1401,13 @@ window.VG = window.VG || {};
         reqTxt = 'requires closing ' + (VG.allCases().find((c) => c.id === req.case) || { title: req.case }).title;
       } else if (req.items) {
         const needs = VG.contractNeeds(q);
-        let have = 0, need = 0;
-        for (const k in needs) { have += p.inv[k] || 0; need += needs[k]; }
-        reqOk = have >= need;
-        reqTxt = 'requires ' + have + '/' + need + ' supplies';
+        const parts = [];
+        for (const k in needs) {
+          const have = p.inv[k] || 0;
+          if (have < needs[k]) reqOk = false;
+          parts.push((VG.item(k) ? VG.item(k).name : k) + ' ' + have + '/' + needs[k]);
+        }
+        reqTxt = 'requires ' + parts.join(', ');
       }
       const ready = repOk && reqOk;
       /* A contract is settled once. Standing is a currency now, and a

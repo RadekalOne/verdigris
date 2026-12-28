@@ -68,7 +68,7 @@ const ok = (cond, msg) => { if (!cond) { console.log('  FAIL ' + msg); fail++; }
 console.log('== loading modules ==');
 ['src/core.js', 'src/items.js', 'src/factions.js', 'src/cases.js', 'src/cases_b.js',
   'src/world.js', 'src/case_questions.js', 'src/caseflow.js', 'src/interiors.js', 'src/loot.js', 'src/player.js',
-  'src/fx.js', 'src/ui.js', 'src/save.js', 'src/main.js'].forEach((f) => {
+  'src/fx.js', 'src/ui.js', 'src/help.js', 'src/save.js', 'src/main.js'].forEach((f) => {
     if (!load(f)) fail++;
   });
 
@@ -309,6 +309,125 @@ console.log('\n== the workbench explains itself ==');
   ok(/data-fight/.test(ui) && /opt-assist/.test(ui), 'Options has the fighting setting and the aim help switch');
   ok(/hbkeys/.test(ui), 'the bar prints its own keys');
   ok(/'wheel'/.test(main) && /quickHeal/.test(main), 'the wheel and the heal key are bound');
+}
+
+console.log('\n== a player finds out that things can be made ==');
+{
+  const { w, p } = arena();
+  const F = VG.Help.flags;
+  VG.Help.reset();
+  F.moved = F.equipped = true;
+  const mats = (o) => { for (const k of Object.keys(p.inv)) if (/^scrap_/.test(k)) delete p.inv[k]; Object.assign(p.inv, o); };
+  mats({ scrap_copper: 9 });
+  ok(VG.Help.next().id === 'searched', 'before a crate is searched the coach says to search one');
+  F.searched = true;
+  ok(VG.Help.next().id === 'made', 'after it, with copper in the pack, the coach teaches making things');
+  ok(/6 rounds from 2 copper/.test(VG.Help.coachText()) && /Press K/.test(VG.Help.coachText()), 'and says exactly what: "' + VG.Help.coachText() + '"');
+  mats({ scrap_cloth: 2 });
+  ok(/2 dressings from 2 cloth/.test(VG.Help.coachText()), 'with only cloth it offers dressings instead');
+  mats({ scrap_copper: 1 });
+  ok(VG.Help.next().id !== 'made', 'with nothing to make it from, the coach does not ask');
+  const h = VG.handHint(p);
+  ok(!h.can && h.make === '6 rounds' && h.cost === '2 copper', 'but the strip under the bar still says what rounds cost');
+  mats({ scrap_ceramic: 1, scrap_plastic: 1 });
+  ok(VG.handHint(p).make === '1 canteen', 'one canteen is not "1 canteens"');
+  mats({ scrap_copper: 2 });
+  const rec = VG.craftRecipes.find((r) => r.id === VG.handHint(p).id);
+  ok(VG.craft(p, rec).ok && F.made, 'making something ticks the step off');
+  VG.Help.reset();
+
+  /* the sheets, drawn into a stand-in for the page */
+  const els = {};
+  const el = () => ({ innerHTML: '', textContent: '', style: {}, attrs: {}, getAttribute (k) { return this.attrs[k] || null; },
+    setAttribute (k, v) { this.attrs[k] = v; }, querySelectorAll: () => [], querySelector: () => null });
+  const was = [sandbox.document.querySelector, sandbox.document.getElementById, VG.World];
+  sandbox.document.getElementById = (id) => (/^(craft|contracts|help)-/.test(id) ? (els[id] = els[id] || el()) : null);
+  sandbox.document.querySelector = (q) => sandbox.document.getElementById(q.slice(1));
+  VG.World = w;
+  VG.renderCraft();
+  const nb = VG.nearestBench(p, w);
+  ok(els['craft-station'].textContent.indexOf(nb.poi.name + ', ' + Math.round(nb.dist) + 'm ' + nb.dir) > 0, 'the title of the sheet names the nearest bench: "' + els['craft-station'].textContent + '"');
+  mats({ scrap_copper: 1 });
+  VG.renderContracts();
+  const manifest = els['contracts-body'].innerHTML.split('Manifest Reconciliation')[1].split('listitem')[0];
+  ok(/requires Copper Scrap 1\/6/.test(manifest), 'a contract names the material it is short of');
+  ok(/NOT READY/.test(manifest) && !/>ready</.test(manifest), 'and is not marked ready until you have it');
+  VG.Help.render();
+  const man = els['help-body'].innerHTML;
+  const jumps = (man.match(/data-jump=/g) || []).length, secs = (man.match(/data-sec=/g) || []).length;
+  ok(jumps === secs && secs >= 11, 'the manual lists every section at the top (' + jumps + ')');
+  ok(man.indexOf('>Making things</h3>') < man.indexOf('>Walking</h3>'), 'and making things comes before the long read');
+  ok(VG.craftRecipes.every((r) => man.indexOf(VG.item(r.out).name + '</td>') > 0 || man.indexOf(VG.item(r.out).name + ' x' + r.qty) > 0), 'with every recipe in it');
+  sandbox.document.querySelector = was[0]; sandbox.document.getElementById = was[1]; VG.World = was[2];
+}
+
+console.log('\n== a hungry player can eat, and can find food ==');
+{
+  const { w, p } = arena();
+  p.food = 20; p.water = 90; p.sel = 0;
+  delete p.inv.aid_ration_tin; delete p.inv.aid_survey_pack;
+  p.inv.aid_canteen = 1;
+  ok(VG.quickEat(p) === false && p.inv.aid_canteen === 1, 'hungry with only water: G does not waste the canteen');
+  ok(/Nearest food: .+, \d+m [NSEW]+/.test(VG.foodAdvice(p)), 'it says where to go: "' + VG.foodAdvice(p) + '"');
+  const a = VG.closestFood(p, w);
+  ok(VG.foodMark(p, w) === a.poi, 'and the maps ring the same building');
+  for (const i of a.poi.containers) { w.containers[i].opened = true; w.containers[i].loot = []; }
+  const b = VG.closestFood(p, w);
+  ok(!!b && b.poi !== a.poi, 'once that one is emptied it points at the next (the bug)');
+  const bc = b.poi.containers.map((i) => w.containers[i]).filter((c) => c.food);
+  for (const c of bc) c.loot = [{ id: 'aid_ration_tin', qty: 1 }];
+  ok(VG.closestFood(p, w).poi === b.poi, 'a tin left behind by a full pack still counts');
+  p.hotbar = ['wpn_long_horn', 'wpn_scrap_torch', 'aid_canteen', 'aid_field_dressing', 'aid_saline_stim'];
+  VG.invAdd(p, 'aid_ration_tin', 2);
+  ok(p.hotbar.indexOf('aid_ration_tin') < 0 && VG.needCount(p, 'food') === 2, 'food in the pack is seen when the bar is full');
+  ok(VG.foodMark(p, w) === null, 'and the map stops pointing while you have some');
+  ok(VG.quickEat(p) && p.food === 40 && p.inv.aid_ration_tin === 1 && p.sel === 0, 'G eats it without touching the bar');
+  p.food = 80; p.water = 30;
+  ok(VG.quickEat(p) && p.water === 55 && p.inv.aid_ration_tin === 1, 'and drinks when water is the lower one');
+  p.food = p.water = 100;
+  ok(VG.quickEat(p) === false && p.inv.aid_ration_tin === 1, 'full is full');
+  p.food = 20;
+  ok(/Press G to eat/.test(VG.Help.coachText()), 'the coach names the key');
+  delete p.inv.aid_ration_tin;
+  ok(/Nearest food/.test(VG.Help.coachText()), 'or the way to the nearest food');
+  for (const c of w.containers) { c.opened = true; c.loot = null; }
+  ok(VG.closestFood(p, w) === null && /Ration Tin/.test(VG.foodAdvice(p)), 'with every store empty it says how to make some');
+  ok(/k === 'g'[^\n]*quickEat/.test(fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8')), 'G is bound');
+}
+
+console.log('\n== a workbench can be found, and recognised ==');
+{
+  const { w, p } = arena();
+  const kinds = VG.benchKinds();
+  ok(kinds.length >= 4 && kinds.every((n) => n && !/undefined/.test(n)), 'the sheet can say which buildings have one: ' + kinds.join(', '));
+  let bad = [];
+  for (const key in VG.INTERIOR_BY_KEY) {
+    const tpl = VG.INTERIOR_BY_KEY[key];
+    const r = VG.INT.benchRect(tpl);
+    if (!!r !== !!tpl.bench) { bad.push(key); continue; }
+    if (r && !(tpl.bench[0] >= r.x && tpl.bench[0] <= r.x + r.w && tpl.bench[1] >= r.y && tpl.bench[1] <= r.y + r.h)) bad.push(key);
+  }
+  ok(!bad.length, 'the sign hangs over the bench that works, in every room that has one' + (bad.length ? ': ' + bad.join() : ''));
+  for (const type of ['substation', 'market', 'depot', 'gas']) {
+    const poi = w.pois.find((x) => x.type === type);
+    if (!poi) { console.log('  --   no ' + type + ' on this map'); continue; }
+    VG.INT.enter(poi, p);
+    const r = VG.INT.benchRect(VG.INT.active.tpl), solids = VG.INT.solids(VG.INT.active.tpl);
+    for (const c of VG.INT.active.containers) { c.opened = true; c.clueId = null; }
+    /* somewhere a player can stand, right beside it */
+    let hit = false;
+    for (let x = r.x - 16; x <= r.x + r.w + 16 && !hit; x += 4) for (const y of [r.y - 14, r.y + r.h + 14]) {
+      if (solids.some((q) => x > q.x - 10 && x < q.x + q.w + 10 && y > q.y - 10 && y < q.y + q.h + 10)) continue;
+      p.x = x; p.y = y; const t = VG.findTarget(p, w);
+      if (t && t.kind === 'bench') { hit = true; break; }
+    }
+    ok(hit, 'standing beside the bench in the ' + type + ', E uses it');
+    VG.INT.active = null;
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  ok(/kind === 'bench'\) \{ if \(!VG\.paused\) VG\.showPanel\('craft'\)/.test(src) && /workbench inside/.test(src), 'and the door says there is one inside');
+  const n = VG.nearestBench(p, w);
+  ok(VG.hasBench(n.poi), 'the way it shows leads to a building with a bench');
 }
 
 console.log('\n== every crate in every room can be opened from somewhere you can stand ==');

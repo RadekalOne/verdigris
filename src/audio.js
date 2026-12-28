@@ -468,6 +468,30 @@ window.VG = window.VG || {};
     tone({ type: 'square', freq: 1093, gain: 0.025, dur: 0.3, filter: 'bandpass', cutoff: 1600 });
   };
 
+  /* The radio. Three things a player should be able to tell apart without
+     looking up: somebody wants you (two notes rising), something is coming
+     (three low notes), and the band is only talking (a breath of static). */
+  A.radio = function (kind) {
+    noise({ filter: 'bandpass', freq: 1700, q: 0.8, gain: kind === 'chatter' ? 0.03 : 0.085, dur: kind === 'chatter' ? 0.1 : 0.16 });
+    if (kind === 'chatter') return;
+    if (kind === 'call') {
+      tone({ type: 'triangle', freq: 659.25, gain: 0.1, dur: 0.22, when: 0.14 });
+      tone({ type: 'triangle', freq: 987.77, gain: 0.1, dur: 0.4, when: 0.32, send: true });
+    } else {
+      for (let i = 0; i < 3; i++) tone({ type: 'square', freq: i === 2 ? 311.13 : 392, gain: 0.07, dur: i === 2 ? 0.42 : 0.16, when: 0.14 + i * 0.2, filter: 'lowpass', cutoff: 1500 });
+    }
+    noise({ filter: 'bandpass', freq: 1700, q: 0.8, gain: 0.05, dur: 0.08, when: 0.78 });
+  };
+
+  /* A line has landed in the log that is worth a glance. Quiet, and never
+     more than one every two seconds, so a busy minute is not a slot machine. */
+  let lastNotice = -9;
+  A.notice = function (bad) {
+    if (!A.ready || now() - lastNotice < 2) return;
+    lastNotice = now();
+    tone({ type: 'sine', freq: bad ? 440 : 784, to: bad ? 330 : 0, gain: 0.05, dur: 0.18 });
+  };
+
   A.levelUp = function () {
     tone({ type: 'triangle', freq: 261.63, gain: 0.06, dur: 1.2, send: true });
     tone({ type: 'triangle', freq: 329.63, gain: 0.055, dur: 1.2, when: 0.08, send: true });

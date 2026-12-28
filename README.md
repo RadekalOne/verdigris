@@ -105,10 +105,22 @@ A new player should never have to guess.
 
 - **`H` opens the Field Manual** at any time: every control in one place, a Survival table that
   says what drains each need and how to put it back, plus a checklist that ticks off as you
-  actually use each mechanic.
+  actually use each mechanic. The list of sections stays at the top while you scroll.
 - **A coach line sits above the hotbar** and names the next thing to try — walk, search, read
   a clue, assemble a deduction, file a conclusion. It steps forward as you go and disappears
   once you have it all. `×` dismisses it; the manual has a **RESET TUTORIAL** button.
+- **Making things is taught when it can be done.** Once you have searched a crate and have the
+  scrap for it, the coach says what your hands can make. The strip under the hotbar always says
+  what `K` would make and what it costs, and the workbench sheet names the nearest bench at the top.
+- **There is somebody to ask.** `T` opens the line to the Office. Every answer is worked out from the
+  survey as it stands. The mystery is answered in steps: a nudge first, and the answer itself only if
+  you keep asking. It is free, and most answers have a **SHOW ME THE WAY** button.
+- **You notice when something is said.** Calls, raids and warnings come up under the compass, in a room
+  as well, each with its own sound. Chatter gets a breath of static and lights the radio card. Bad news
+  and evidence in the log get a quiet note. `T` reads back the last three that mattered.
+- **A workbench can be recognised.** Buildings with one have a hammer on a board by the door, the bench
+  has a sign over it and opens with `E`, the map marks the nearest, and **SHOW ME THE WAY** in the
+  sheet (`K`) points the compass at it.
 - **When a need gets low the coach says so first**, and the HUD pulses the bar and names the
   problem (`water low · food low · dose high`) before it becomes an emergency.
 - **The title screen names `H`, `O` and `N`** so nobody has to find them by accident.
@@ -209,11 +221,11 @@ health bar. It is not the game.
 
 | Rule | What it means in play |
 |---|---|
-| **They are faster than you walk** | A rusted walks at 138, a warden at 152, a drover at 170. You walk at 132 and sprint at 205. A sprint outruns every one of them, but a sprint is not a thing you can do for four minutes — so the answer is to sprint, or fight, or break the line of sight. Standing still is not one of the options. |
+| **How fast they come** | On Fair a rusted moves at 108, a warden at 118 and a drover at 140. You walk at 132 and sprint at about 214, so you can back away from the first two while you shoot, and a drover has to be shot or sprinted from. Harsh is 138, 152 and 170; Gentle is 92, 102 and 118. |
 | **The lunge** | Close in, and one stops. The lane it will travel down is drawn on the ground along the direction it was facing when it stopped, and the lane is exactly where it will go. Step out of it and it misses. It cannot lunge again for a few seconds, so a missed lunge is a free window to shoot. |
 | **They leave what they were made of** | A rusted that goes down leaves two to eight units of scrap — copper, cloth, ceramic or gear — and about three and a half on average. A drover leaves about the same, with glass in the pile. A warden leaves about seven, and a few rounds. Copper carries the economy: eight copper is about six kills. The contracts ask for exactly this scrap, and the crates used to be the only place any of it came from. |
 | **Your pack has a limit** | 140 weight. What does not fit in a crate **stays in the crate** — nothing is lost to a full pack, it is only late — and you can put something down from the Field Kit to make room. |
-| **Ammunition is made at a bench** | A bench recipe needs a bench, and a bench is a thing in a room: the depot press, the market stall, the substation bench, the fuel stop bench. Fieldcraft — a bandage, a tin of water — needs nothing but your hands. |
+| **Ammunition is better made at a bench** | Six revolver rounds can be made by hand from two copper. A bench makes fourteen from two copper and a gear, and every other kind of round. A bench recipe needs a bench, and a bench is a thing in a room: the depot press, the market stall, the substation bench, the fuel stop bench. Fieldcraft — a bandage, a tin of water — needs nothing but your hands. |
 | **The evidence is watched** | The buildings a file points you at are not empty. Something is standing in front of them, and it holds its ground rather than wandering off across the flats. |
 | **The dark helps them** | The Rusted see you at 240 metres by day and 300 after dark. Most guns no longer reach that far at night, so the dark is for working, not for standing still. |
 | **The yard bites** | The reactor yard's dose field is stronger and starts costing you health earlier. Three of the files keep their evidence in there. A survey dust filter is what makes it survivable rather than merely survivable for a while. |
@@ -336,6 +348,8 @@ The site itself is verified to run from `file://` as well, with a clean console.
 | mouse wheel · `Z` `X` | step along the hotbar - a weapon you land on is in your hand at once |
 | `1`–`5` | jump to a hotbar slot · `Space` or right click to eat, drink or dress a wound |
 | `Q` | patch up with the dressing that fits the wound, whatever slot is selected |
+| `G` | eat or drink from your pack, whichever you need more |
+| `T` | ask the Office: what to do now, where to go, how a thing works |
 | `K` | make things: rounds and dressings by hand anywhere, guns and more at a workbench |
 | `Tab` | inventory |
 | `J` | journal — cases, evidence, deductions, reading |
@@ -357,8 +371,8 @@ under **Survival**:
 | Need | What drains it | How to put it back |
 |---|---|---|
 | Stamina | Sprinting, 15 a second. Walking costs nothing. | Recovers at 5.5 a second on foot, 12 standing still. |
-| Food | Time, faster while you move — about seven minutes of walking. | Ration Tin (+20) or Survey Office Pack (+35). Craft a Ration Tin from cloth and ceramic at the workbench. **Seven kinds of building kept provisions — the diner, the market hall, the bunker, the school, the depot, the fuel stop office, the clinic — and the panel on the right points you at the nearest one.** |
-| Water | Time, faster while you move — the fastest drain of all, about five minutes of walking. | Canteen (+25) or Survey Office Pack (+20). Craft a Canteen from ceramic and plastic. **Press `R` at any well or water tower to drink (+35)** — well water costs 3 dose, tower water does not. |
+| Food | Time, faster while you move — about sixteen minutes of walking. | Ration Tin (+20) or Survey Office Pack (+35). Craft a Ration Tin from cloth and ceramic at the workbench. **Seven kinds of building kept provisions — the diner, the market hall, the bunker, the school, the depot, the fuel stop office, the clinic — and when you are hungry with nothing to eat, the panel on the right and a green ring on both maps show the nearest one that still has food.** Press `G` to eat. |
+| Water | Time, faster while you move — the fastest drain of all, about nine minutes of walking. | Canteen (+25) or Survey Office Pack (+20). Craft a Canteen from ceramic and plastic. **Press `R` at any well or water tower to drink (+35)** — well water costs 3 dose, tower water does not. |
 
 ### Finding water
 
@@ -460,6 +474,7 @@ src/gfx_interior.js interiors: floors, walls, furniture, room light, and the doo
 src/ui.js         HUD, inventory, journal, map, codex, crafting, contracts, options
 src/save.js       localStorage persistence
 src/audio.js      Web Audio engine — four mix buses, ambience, sound effects
+src/ask.js        ask the Office: answers worked out from the survey as it stands, and showing the way
 src/help.js       field manual, controls reference, survival table, coach
 src/main.js       input, game loop, interaction, enemy AI, conclusions
 docs/ART_DIRECTION.md  the visual contract the four gfx modules are built against
@@ -482,6 +497,7 @@ node test/cases.js
 node test/feel.js
 node test/play.js
 node test/music.js
+node test/ask.js
 node test/threat.js
 ```
 
