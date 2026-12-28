@@ -407,6 +407,41 @@ window.VG.GFX = window.VG.GFX || {};
     ctx.restore();
   }
 
+  /* ---------- the raider camp ---------- */
+
+  function paintCamp(ctx, sx, sy, t) {
+    /* two lean-tos and a scuffed ring of ground round the fire */
+    ctx.save();
+    ctx.fillStyle = 'rgba(44,36,26,.38)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 6, 74, 48, 0, 0, VG.TAU);
+    ctx.fill();
+    var tents = [[-50, -20, 1], [46, -26, -1]];
+    for (var i = 0; i < tents.length; i++) {
+      var x = sx + tents[i][0], y = sy + tents[i][1], f = tents[i][2];
+      ctx.fillStyle = 'rgba(20,17,12,.4)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 15, 25, 7, 0, 0, VG.TAU);
+      ctx.fill();
+      ctx.fillStyle = '#5d4b35';
+      ctx.beginPath();
+      ctx.moveTo(x - 23, y + 14); ctx.lineTo(x - 3 * f, y - 16); ctx.lineTo(x + 23, y + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#7a4a34';
+      ctx.beginPath();
+      ctx.moveTo(x - 3 * f, y - 16); ctx.lineTo(x + 23 * f, y + 14); ctx.lineTo(x + 3 * f, y + 14);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    paintRaid(ctx, sx, sy + 34, t);
+  }
+
+  function campsOf(world, p) {
+    return VG.openCamps && world && world.camps ? VG.openCamps(world, p) : [];
+  }
+
   /* ---------- data access ---------- */
 
   function convoyPos(conv) {
@@ -477,6 +512,13 @@ window.VG.GFX = window.VG.GFX || {};
         if (!visible(tsx, tsy, vp, CULL + 30)) continue;
         paintTruck(ctx, tsx, tsy, ang, night, j === 0);
       }
+    }
+
+    /* --- the camp keeps standing after you have been through it --- */
+    var camps = (world && world.camps) || [];
+    for (var m = 0; m < camps.length; m++) {
+      var ksx = (camps[m].x + 0.5) * tile() - cam.x, ksy = (camps[m].y + 0.5) * tile() - cam.y;
+      if (visible(ksx, ksy, vp, CULL + 40)) paintCamp(ctx, ksx, ksy, t);
     }
 
     /* --- raids: a flare and smoke where they are hitting --- */
@@ -578,7 +620,15 @@ window.VG.GFX = window.VG.GFX || {};
       var rx = raid.x - cam.x, ry = raid.y - cam.y;
       var rd = dist(p.x - raid.x, p.y - raid.y);
       edgeChevron(ctx, px, py, rx, ry, vp, 'rgba(208,106,74,.95)',
-        raid.name + ' ' + Math.round(rd) + 'm', rd);
+        raid.name + ' ' + Math.round(rd) + 'm' + (VG.DYN && VG.DYN.raidClock && VG.DYN.raidClock(raid) ? ' - ' + VG.DYN.raidClock(raid) : ''), rd);
+    }
+
+    /* the camp that has your evidence */
+    var camps = campsOf(world, p);
+    for (var m = 0; m < camps.length; m++) {
+      var kx = (camps[m].x + 0.5) * tile(), ky = (camps[m].y + 0.5) * tile();
+      var kd = dist(p.x - kx, p.y - ky);
+      edgeChevron(ctx, px, py, kx - cam.x, ky - cam.y, vp, 'rgba(208,106,74,.95)', 'Raider camp ' + Math.round(kd) + 'm', kd);
     }
 
     /* convoys */
@@ -640,6 +690,12 @@ window.VG.GFX = window.VG.GFX || {};
       var rsx = raid.x - cam.x, rsy = raid.y - cam.y;
       if (!visible(rsx, rsy, vp, CULL)) continue;
       lights.push({ x: rsx, y: rsy - 3, r: 96, color: FLARE, intensity: 0.30 });
+    }
+
+    var camps = (world && world.camps) || [];
+    for (var m = 0; m < camps.length; m++) {
+      var ksx = (camps[m].x + 0.5) * tile() - cam.x, ksy = (camps[m].y + 0.5) * tile() - cam.y;
+      if (visible(ksx, ksy, vp, CULL)) lights.push({ x: ksx, y: ksy + 30, r: 130, color: FLARE, intensity: 0.36 });
     }
 
     return lights;

@@ -183,7 +183,7 @@ window.VG = window.VG || {};
      The curve rises, so the early grades come quickly while the player is
      still learning what the number is, and the late ones have to be earned. */
   VG.XP = { chart: 12, crate: 4, clue: 35, question: 50, kill: 14, warden: 40, caseClosed: 250 };
-  VG.GRADE = { hp: 8, carry: 6 };
+  VG.GRADE = { hp: 8, carry: 6, dmg: 0.03 };
   VG.GRADE_NAMES = ['Probationer', 'Field Clerk', 'Surveyor', 'Senior Surveyor', 'Investigator',
     'Senior Investigator', 'Inspector', 'Chief Inspector', 'Commissioner'];
 
@@ -215,10 +215,10 @@ window.VG = window.VG || {};
       /* a promotion puts you back on your feet */
       p.hp = p.maxhp;
       if (VG.log) VG.log('PROMOTED: ' + VG.gradeName(p.level) + ' (grade ' + p.level + '). You carry ' +
-        VG.carryCap(p) + ' and can take ' + p.maxhp + '.', 'clue');
+        VG.carryCap(p) + ', can take ' + p.maxhp + ', and hit ' + Math.round((p.level - 1) * VG.GRADE.dmg * 100) + '% harder.', 'clue');
       if (VG.Audio && VG.Audio.levelUp) VG.Audio.levelUp();
       if (VG.FX) VG.FX.banner('PROMOTED · GRADE ' + p.level, VG.gradeName(p.level),
-        { sub: 'Health ' + p.maxhp + ' · Pack ' + VG.carryCap(p), color: '#93b45a', hold: 2600 });
+        { sub: 'Health ' + p.maxhp + ' · Pack ' + VG.carryCap(p) + ' · Damage +' + Math.round((p.level - 1) * VG.GRADE.dmg * 100) + '%', color: '#93b45a', hold: 2600 });
     } else if (!quiet && VG.FX) {
       VG.FX.note('+' + n + ' xp', 'xp');
     }
@@ -522,6 +522,58 @@ window.VG = window.VG || {};
     doseDecay: 0.20
   };
 
+  /* ---------- a building is a building ---------- */
+  /* The flats had no walls. You walked through the diner, the bank and the
+     depot as if they were painted on the ground - and so did everything that
+     was chasing you. A building you can go into is solid now: you go round
+     it, or in by the door.
+
+     Only the buildings with a room behind the door are solid. A well, a
+     water tower and the mast stay as they were, because their whole use is
+     standing on top of them. The footprint is the one the building is drawn
+     with, a little smaller, so the door on the south face is always clear. */
+  VG.SOLID_INSET = 5;
+  VG.solids = function (world) {
+    if (!world || !world.pois) return [];
+    if (world._solids) return world._solids;
+    const out = [];
+    for (const poi of world.pois) {
+      if (!VG.INT || !VG.INT.has(poi)) continue;
+      const sz = VG.INT.buildingSize(poi.tier);
+      const cx = poi.x * VG.TILE + VG.TILE / 2, cy = poi.y * VG.TILE + VG.TILE / 2;
+      const w = sz[0] - VG.SOLID_INSET * 2, h = sz[1] - VG.SOLID_INSET * 2;
+      out.push({ x: cx - w / 2, y: cy - h / 2, w: w, h: h, poi: poi.id });
+    }
+    world._solids = out;
+    return out;
+  };
+  /* is a circle at (x,y) inside a building */
+  VG.blockedOutdoors = function (x, y, r, world) {
+    const ss = VG.solids(world);
+    for (let i = 0; i < ss.length; i++) {
+      const s = ss[i];
+      if (x + r > s.x && x - r < s.x + s.w && y + r > s.y && y - r < s.y + s.h) return s;
+    }
+    return null;
+  };
+  /* Somebody who is inside a wall is put outside it, by the shortest way.
+     Nothing may ever be left stuck: not a surveyor who loaded an old save,
+     not one carried back to the trailer, not a Rusted that lunged. */
+  VG.pushOut = function (o, r, world) {
+    let moved = false;
+    for (let guard = 0; guard < 4; guard++) {
+      const s = VG.blockedOutdoors(o.x, o.y, r, world);
+      if (!s) break;
+      const l = (o.x + r) - s.x, rt = (s.x + s.w) - (o.x - r);
+      const u = (o.y + r) - s.y, d = (s.y + s.h) - (o.y - r);
+      const m = Math.min(l, rt, u, d);
+      if (m === l) o.x -= l + 0.5; else if (m === rt) o.x += rt + 0.5;
+      else if (m === u) o.y -= u + 0.5; else o.y += d + 0.5;
+      moved = true;
+    }
+    return moved;
+  };
+
   /* ---------- main update ---------- */
   VG.updatePlayer = function (p, dt, input, world) {
     const sp = VG.sprint && p.stam > 2 ? p.speed * 1.62 : p.speed;
@@ -529,14 +581,24 @@ window.VG = window.VG || {};
     if (mv.moving) {
       const b = world.biomeAt(Math.floor(p.x / VG.TILE), Math.floor(p.y / VG.TILE));
       const walk = VG.BIOME[b].walk;
-      p.x += mv.x * sp * dt / walk;
-      p.y += mv.y * sp * dt / walk;
+      /* one axis at a time, so a wall slides you along it instead of
+         stopping you dead, and in short steps so a sprint cannot jump a
+         corner */
+      const total = sp * dt / walk;
+      const steps = Math.max(1, Math.ceil(total / 6));
+      const mx = mv.x * total / steps, my = mv.y * total / steps;
+      for (let i = 0; i < steps; i++) {
+        if (!VG.blockedOutdoors(p.x + mx, p.y, p.r, world)) p.x += mx;
+        if (!VG.blockedOutdoors(p.x, p.y + my, p.r, world)) p.y += my;
+      }
       /* the way you are travelling, which is not the way you are facing:
          walking backwards is the one case where the two disagree, and the
          renderer needs to know which is which */
       p.face = Math.atan2(mv.y, mv.x);
       p.moving = true;
     } else p.moving = false;
+    /* however they got there, nobody stays inside a wall */
+    VG.pushOut(p, p.r, world);
 
     /* stamina */
     if (VG.sprint && mv.moving && p.stam > 0) p.stam -= 15 * dt;
@@ -702,7 +764,8 @@ window.VG = window.VG || {};
       if (m === 'rapid') d *= 0.82;
       if (m === 'accurate') d *= 1.18;
     }
-    return d;
+    /* a surveyor who has been out longer hits harder */
+    return d * (1 + (Math.max(1, p.level || 1) - 1) * VG.GRADE.dmg);
   };
   VG.attackRange = function (p) {
     const w = VG.playerWeapon(p);

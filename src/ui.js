@@ -50,7 +50,47 @@ window.VG = window.VG || {};
   VG.closePanel = function () { VG.showPanel(null); };
 
   /* ================= HUD ================= */
+  /* the side cards can be stood down: always in a room, and with U anywhere */
+  /* Three ways to have them: solid, see-through, or gone. In a room they go
+     see-through on their own: the cards are about the flats, and in a room
+     they were standing in front of the room. U steps through the three. */
+  VG.HUD_MODES = ['solid', 'ghost', 'hidden'];
+  VG.hudMode = 0;
+  VG.setHudMode = function (m) {
+    VG.hudMode = ((m | 0) % 3 + 3) % 3;
+    try { localStorage.setItem('verdigris.hud', String(VG.hudMode)); } catch (e) { /* private mode */ }
+    return VG.hudMode;
+  };
+  VG.loadHudCompact = function () {
+    let v = null;
+    try { v = localStorage.getItem('verdigris.hud'); } catch (e) { /* private mode */ }
+    VG.hudMode = (v === '1' || v === '2') ? parseInt(v, 10) : 0;
+  };
+  /* what the panels look like right now */
+  VG.hudLook = function () {
+    if (VG.hudMode === 2) return 'hidden';
+    if (VG.hudMode === 1 || (VG.INT && VG.INT.active)) return 'ghost';
+    return 'solid';
+  };
+
+  VG.MINIMAP_EVERY = 200;   /* ms between minimap redraws */
   VG.drawHud = function (p, world, state) {
+    const hudEl = document.getElementById('hud');
+    if (hudEl) {
+      const look = VG.hudLook();
+      if (hudEl._look !== look) {
+        hudEl._look = look;
+        if (hudEl.classList) {
+          hudEl.classList.toggle('compact', look === 'hidden');
+          hudEl.classList.toggle('ghost', look === 'ghost');
+        }
+      }
+      const tip = document.getElementById('hudtip');
+      if (tip) {
+        const txt = look === 'hidden' ? 'PANELS HIDDEN · U' : 'PANELS SEE-THROUGH · U';
+        if (tip._t !== txt) { tip._t = txt; tip.textContent = txt; }
+      }
+    }
     const setBar = (id, v, max) => {
       const e = document.getElementById(id);
       if (e) e.style.width = VG.clamp((v / max) * 100, 0, 100) + '%';
@@ -113,8 +153,9 @@ window.VG = window.VG || {};
       const lo = VG.xpForLevel(p.level), hi = VG.xpForLevel(p.level + 1);
       const frac = VG.clamp(((p.xp || 0) - lo) / Math.max(1, hi - lo), 0, 1);
       h += '<div class="r" style="margin-top:4px;border-top:1px solid #2f382c;padding-top:4px"><b style="color:#e8b34a">' +
-        VG.gradeName(p.level) + '</b><span>Grade ' + p.level + '</span></div>' +
-        '<div class="xpbar" title="experience"><i style="width:' + Math.round(frac * 100) + '%"></i></div>';
+        VG.gradeName(p.level) + '</b><span>Grade ' + p.level + (p.downs ? ' · down ' + p.downs : '') + '</span></div>' +
+        '<div class="xpbar" title="experience"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' +
+        '<div class="r xpnum"><span>' + Math.round((p.xp || 0) - lo) + ' / ' + (hi - lo) + ' xp</span><span>next: ' + VG.gradeName(p.level + 1) + '</span></div>';
       /* only touch the DOM when it changes: this runs every frame */
       if (rep._h !== h) { rep._h = h; rep.innerHTML = h; }
     }
@@ -153,11 +194,14 @@ window.VG = window.VG || {};
         }
         c.innerHTML = '<b>' + facing + '</b> Inside · ' + VG.INT.active.tpl.title + sub;
       } else {
-        const tgt = state.nearestPoi;
+        /* where the file wants you; with nothing left to find, the nearest
+           place, so the strip is never empty */
+        const lead = VG.fileLead(p, world), tgt = state.nearestPoi;
         let sub = '';
-        if (tgt) {
-          const ts = VG.worldToScreen(tgt.poi.x * VG.TILE, tgt.poi.y * VG.TILE);
-          sub = ' · ' + tgt.poi.name + ' ' + Math.round(VG.dist(p.x, p.y, tgt.poi.x * VG.TILE, tgt.poi.y * VG.TILE)) + 'm';
+        if (lead) {
+          sub = ' · ' + VG.htmlEscape(lead.name) + ' <b>' + lead.dir + '</b> ' + lead.far;
+        } else if (tgt) {
+          sub = ' · ' + VG.htmlEscape(tgt.poi.name) + ' ' + Math.round(VG.dist(p.x, p.y, tgt.poi.x * VG.TILE, tgt.poi.y * VG.TILE)) + 'm';
         }
         c.innerHTML = '<b>' + facing + '</b> ' + Math.round(p.x / VG.TILE) + ', ' + Math.round(p.y / VG.TILE) + sub;
       }
@@ -263,27 +307,20 @@ window.VG = window.VG || {};
     }
     /* the file the Office is working, and the kind of building it needs.
        This is the search loop in one card: it names the kind of place to
-       walk to, and gives a bearing to the nearest one you have charted. A
-       lead the player cannot act on is not a lead, and a building the
-       Office has not charted is not a place to point at - that is the
-       exploring the player came for. */
+       walk to and which way the nearest one is (VG.fileLead). It used to
+       refuse a direction until the building was charted, which left the
+       player with nothing to act on at the moment they knew least. */
     let caseShown = false;
     const caseHint = document.getElementById('casehint');
     if (caseHint) {
       const want = VG.wantedTypes(p);
-      if (!want.length) {
+      const best = VG.fileLead(p, world);
+      if (!want.length && !best) {
         caseHint.style.display = 'none';
       } else {
         caseShown = true;
         caseHint.style.display = 'block';
         const names = want.map((k) => VG.poiTypeName(k));
-        let best = null, bd = Infinity;
-        for (const poi of world.pois) {
-          if (!poi.discovered) continue;
-          if (want.indexOf(poi.type) < 0) continue;
-          const d = VG.dist(p.x, p.y, poi.x * VG.TILE, poi.y * VG.TILE);
-          if (d < bd) { bd = d; best = poi; }
-        }
         /* The reactor yard is the one place on the map that will kill a
            surveyor who walks in unprepared. The Office knows its own plant,
            so the file says so rather than letting the player find out the
@@ -292,11 +329,13 @@ window.VG = window.VG || {};
         const yardWarn = want.indexOf('reactor_yard') >= 0
           ? '<div class="d" style="color:#c9533f;margin-top:4px">The reactor yard\'s air will kill you without a filter. The relay stations keep them.</div>'
           : '';
-        if (best) {
-          const dx = best.x * VG.TILE - p.x, dy = best.y * VG.TILE - p.y;
-          caseHint.innerHTML = '<div class="t">' + VG.htmlEscape(VG.poiTypeName(best.type)) + ' · ' +
-            Math.round(bd) + 'm ' + VG.compassDir(dx, dy) + '</div>' +
-            '<div class="d">The file needs a ' + VG.htmlEscape(names.join(', a ')) + '. Go in and search it.</div>' + yardWarn;
+        if (best && best.camp) {
+          caseHint.innerHTML = '<div class="t">Raider camp · ' + best.far + ' ' + best.dir + '</div>' +
+            '<div class="d">They took evidence out of ' + VG.htmlEscape(best.from) + '. Three of them are watching it.</div>' + yardWarn;
+        } else if (best) {
+          caseHint.innerHTML = '<div class="t">' + VG.htmlEscape(best.kind) + ' · ' + best.far + ' ' + best.dir + '</div>' +
+            '<div class="d">The file needs a ' + VG.htmlEscape(names.join(', a ')) + '. ' +
+            (best.charted ? 'Go in and search it.' : 'Nobody has charted this one yet.') + '</div>' + yardWarn;
         } else {
           caseHint.innerHTML = '<div class="t">Looking for a ' + VG.htmlEscape(names.join(', a ')) + '</div>' +
             '<div class="d">The Office has not charted one yet. Keep looking.</div>' + yardWarn;
@@ -364,7 +403,14 @@ window.VG = window.VG || {};
       dz.style.opacity = Math.min(0.9, hurt * 0.75 + dose * 0.55);
     }
 
-    VG.drawMinimap(p, world);
+    /* The minimap redraws the whole map, and it was doing it every frame:
+       about 5 ms of a 16 ms frame, to move a dot a pixel. Five times a
+       second is plenty, and it still redraws at once at a door. */
+    const mmNow = performance.now(), mmKey = (VG.INT && VG.INT.active) ? 'in' : 'out';
+    if (!VG._mm || mmNow - VG._mm.t >= VG.MINIMAP_EVERY || VG._mm.k !== mmKey) {
+      VG._mm = { t: mmNow, k: mmKey };
+      VG.drawMinimap(p, world);
+    }
   };
 
   VG.htmlEscape = function (s) {
@@ -421,7 +467,7 @@ window.VG = window.VG || {};
     // pixels, the minimap works in tiles.
     if (VG.DYN) {
       for (const mk of VG.DYN.markers(world)) {
-        g.fillStyle = mk.kind === 'call' ? '#7fc4d8' : mk.kind === 'raid' ? '#d06a4a' : '#e8b34a';
+        g.fillStyle = mk.kind === 'call' ? '#7fc4d8' : mk.kind === 'raid' || mk.kind === 'camp' ? '#d06a4a' : '#e8b34a';
         g.beginPath(); g.arc(mk.x / VG.TILE * k, mk.y / VG.TILE * k, 2.4, 0, VG.TAU); g.fill();
       }
     }
@@ -662,7 +708,7 @@ window.VG = window.VG || {};
           h += '<div class="cardx"><h3 style="color:#e8b34a;letter-spacing:.1em">THE QUESTIONS ON THIS FILE</h3>';
           for (let i = 0; i < qs.length; i++) {
             const q = qs[i];
-            const tag = q.done ? 'ANSWERED' : (q.ready ? 'ANSWERABLE' : 'THE OFFICE NEEDS ' + q.missing + ' MORE FACTS');
+            const tag = q.done ? 'ANSWERED' : (q.ready ? 'ANSWERABLE' : 'THE OFFICE NEEDS ' + q.missing + ' MORE FACT' + (q.missing === 1 ? '' : 'S'));
             h += '<div class="listitem' + (q.id === qCur ? ' sel' : '') + '" data-q="' + q.id + '"' +
               (q.ready || q.done ? '' : ' style="opacity:.5"') + '>' +
               '<div class="n">' + (i + 1) + '. ' + VG.htmlEscape(q.question) + '</div>' +
@@ -686,7 +732,8 @@ window.VG = window.VG || {};
               '<h3 style="color:#8a8f7c;letter-spacing:.1em">THE OFFICE ASKS</h3>' +
               '<p style="font-size:13px;line-height:1.6;margin:6px 0 0">' + VG.htmlEscape(cur.question) + '</p>' +
               '<p class="muted" style="margin-top:8px">The Office does not have the evidence for this one yet. ' +
-              'It needs ' + cur.missing + ' more fact' + (cur.missing === 1 ? '' : 's') + ' before it can put it to you.</p></div>';
+              'It needs ' + cur.missing + ' more fact' + (cur.missing === 1 ? '' : 's') + ' before it can put it to you.</p>' +
+              (cur.lead ? '<p style="margin-top:6px;color:#e8b34a">' + VG.htmlEscape(cur.lead) + '</p>' : '') + '</div>';
           } else {
             if (!qState[cur.id]) qState[cur.id] = { answer: null, evidence: [] };
             const st = qState[cur.id];
@@ -707,7 +754,10 @@ window.VG = window.VG || {};
                 VG.htmlEscape(f.label) + '</div><div class="d">' + VG.htmlEscape(f.desc || '') + '</div></div>';
             }
             h += '<div style="height:10px"></div><div class="btn prim" id="btn-answer">ANSWER THE OFFICE</div>' +
-              '<p class="muted" style="margin-top:6px">A theory the Office does not accept is written into the file, and every one of them costs a point of standing with the Ledger. It will not tell you which half of your answer was wrong.</p>';
+              '<p class="muted" style="margin-top:6px">A theory the Office does not accept is written into the file. ' +
+              ((p.rejectedTheories || {})[cur.id] ? 'You have had your free one on this question: the next costs a point of standing with the Ledger.'
+                : 'The first on each question is free; after that each one costs a point of standing with the Ledger.') +
+              ' It will not tell you which half of your answer was wrong.</p>';
           }
         }
       }
@@ -751,7 +801,7 @@ window.VG = window.VG || {};
           if (!st.evidence.length) { VG.log('Cite the evidence for it.', 'bad'); return; }
           const res = VG.answerQuestion(open2, qCur, st.answer, st.evidence, p);
           if (!res.ok) {
-            VG.log(res.reason + (res.cost ? ' A point of standing with the Ledger is gone.' : ''), 'bad');
+            VG.log(res.reason + (res.cost ? ' A point of standing with the Ledger is gone.' : ' That one was free. The next on this question is not.'), 'bad');
             if (VG.Audio) VG.Audio.deny();
             st.evidence = [];
           } else {
@@ -907,7 +957,7 @@ window.VG = window.VG || {};
     /* live events. A call you cannot find is a call you cannot answer. */
     if (VG.DYN) {
       for (const mk of VG.DYN.markers(w)) {
-        const col = mk.kind === 'call' ? '#7fc4d8' : mk.kind === 'raid' ? '#d06a4a' : '#e8b34a';
+        const col = mk.kind === 'call' ? '#7fc4d8' : mk.kind === 'raid' || mk.kind === 'camp' ? '#d06a4a' : '#e8b34a';
         const mx = mk.x / VG.TILE * k, my = mk.y / VG.TILE * k;
         g.fillStyle = col;
         g.beginPath(); g.arc(mx, my, 3.6, 0, VG.TAU); g.fill();
@@ -1122,6 +1172,19 @@ window.VG = window.VG || {};
       });
     };
 
+    /* ---------- the tune, for somebody who plays ---------- */
+    if (VG.Audio && VG.Audio.fightTuneText) {
+      const tx = VG.Audio.fightTuneText();
+      h += '<h3 style="color:var(--amber);font-size:11px;letter-spacing:.14em;margin:0 0 5px">THE FIGHT THEME</h3>' +
+        '<p class="muted" style="font-size:10px;line-height:1.6;margin:0 0 8px">This survey has its own tune. It is the four steps the quiet music keeps ' +
+        'coming back to, played fast when something comes at you. Here it is written out: sixteen bars at 150, two bars a line. ' +
+        'A dash is a long note.</p>' +
+        '<div class="hint" style="margin:0 0 3px;color:var(--ink)">FOR B♭ TRUMPET</div>' +
+        '<pre id="tune-trumpet" style="font-size:10px;line-height:1.7;margin:0 0 9px;white-space:pre-wrap;color:var(--dim)">' + VG.htmlEscape(tx.trumpet.join('\n')) + '</pre>' +
+        '<div class="hint" style="margin:0 0 3px;color:var(--ink)">CONCERT PITCH</div>' +
+        '<pre style="font-size:10px;line-height:1.7;margin:0 0 18px;white-space:pre-wrap;color:var(--dim)">' + VG.htmlEscape(tx.concert.join('\n')) + '</pre>';
+    }
+
     /* ---------- sound ---------- */
     if (!VG.Audio) {
       h += '<h3 style="color:var(--amber);font-size:11px;letter-spacing:.14em;margin:0 0 5px">SOUND</h3>' +
@@ -1223,6 +1286,22 @@ window.VG = window.VG || {};
         VG.htmlEscape(f.name) + '</span> &middot; ' + VG.htmlEscape(where) + '</div>';
     }
     h += '</div>';
+    /* an account in the red, and what it takes to square it */
+    for (const f of (VG.FACTIONS || [])) {
+      const debt = VG.debtWith ? VG.debtWith(p, f.id) : 0;
+      if (!debt) continue;
+      const place = VG.postPlace ? VG.postPlace(VG.World, f.id, p) : null;
+      const have = p.inv[VG.SETTLE.item] || 0, cost = VG.settleCost(p, f.id);
+      const can = !!(place && place.here) && have >= VG.SETTLE.per;
+      h += '<div class="listitem" style="border-left:2px solid #d06a4a"><div class="n">Square the account with ' + VG.htmlEscape(f.name) +
+        '<span class="tag">standing ' + (p.rep[f.id] || 0) + '</span></div>' +
+        '<div class="d">They will not discuss a contract while you are in the red. They will take copper: ' + VG.SETTLE.per +
+        ' a point, ' + cost + ' to clear it. It brings you back to nought and no higher.</div>' +
+        '<div class="meta">Copper Scrap ' + have + '/' + cost + ' · ' +
+        (place ? (place.here ? 'at the post' : 'pay at ' + VG.htmlEscape(place.name) + ' - ' + Math.round(place.dist) + 'm ' + place.dir) : 'post not charted') + '</div>' +
+        '<div class="meta" style="margin-top:5px"><span class="btn' + (can ? ' prim' : ' dis') + '" data-settle="' + f.id + '">' +
+        (!place || !place.here ? 'GO TO THE POST' : (have >= VG.SETTLE.per ? 'PAY WHAT YOU CAN' : 'NOT ENOUGH COPPER')) + '</span></div></div>';
+    }
     for (const q of (VG.QUESTS || [])) {
       const f = (VG.FACTIONS || []).find((x) => x.id === q.faction);
       const repOk = (p.rep[q.faction] || 0) >= (q.repNeeded || 0);
@@ -1263,6 +1342,20 @@ window.VG = window.VG || {};
     body.querySelectorAll('[data-contract]').forEach((e) => {
       e.onclick = () => VG.turnIn(e.getAttribute('data-contract'));
     });
+    body.querySelectorAll('[data-settle]').forEach((e) => {
+      e.onclick = () => {
+        const fid = e.getAttribute('data-settle');
+        const fac = (VG.FACTIONS || []).find((x) => x.id === fid);
+        const res = VG.settleAccount(p, fid, VG.World);
+        const name = fac ? fac.name : 'They';
+        if (res.ok) VG.log(name + ' take the copper. ' + res.points + (res.points === 1 ? ' point' : ' points') + ' squared' +
+          (res.left ? ', ' + res.left + ' still owing.' : '. The account is clear.'), 'good');
+        else if (res.why === 'away') VG.log(name + ' will only take it at their post - ' + res.place.name + ', ' + Math.round(res.place.dist) + 'm ' + res.place.dir + '.', 'bad');
+        else if (res.why === 'short') VG.log('It is ' + res.need + ' copper a point, and you do not have ' + res.need + '.', 'bad');
+        else if (res.why === 'uncharted') VG.log('Nobody has charted where that post is.', 'bad');
+        VG.renderContracts();
+      };
+    });
   };
 
   VG.turnIn = function (qid) {
@@ -1282,7 +1375,11 @@ window.VG = window.VG || {};
         place.name + ', ' + Math.round(place.dist) + 'm ' + place.dir + '.', 'bad');
       return;
     }
-    if ((p.rep[q.faction] || 0) < (q.repNeeded || 0)) { VG.log('They will not deal with you.', 'bad'); return; }
+    if ((p.rep[q.faction] || 0) < (q.repNeeded || 0)) {
+      VG.log((p.rep[q.faction] || 0) < 0 ? 'They will not deal with you while your account is in the red. Square it first - it is at the top of the sheet.'
+        : 'They will not deal with you yet. Your standing is too low for this one.', 'bad');
+      return;
+    }
     const req = q.requires || {};
     if (req.case && !(p.solvedSolutions[req.case] && p.solvedSolutions[req.case].length)) { VG.log('The file is not closed.', 'bad'); return; }
     if (req.items) {

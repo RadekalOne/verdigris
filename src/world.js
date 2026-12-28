@@ -521,7 +521,9 @@ window.VG = window.VG || {};
            time the world is built, or a reloaded survey would put the
            evidence somewhere else than the player left it. An emptied
            crate is re-armed instead - see below. */
-        if (c && !c.clueId) out.push(p.containers[i]);
+        /* a crate raiders took evidence out of counts as still holding it,
+           for the same reason */
+        if (c && !c.clueId && !c.takenClue) out.push(p.containers[i]);
       }
       return out;
     };
@@ -547,7 +549,9 @@ window.VG = window.VG || {};
       if (!host) continue;
       if (slot < 0) {
         containers.push({
-          id: 'c' + containers.length, x: host.x, y: host.y, poi: host.id, tier: host.tier,
+          /* camp crates are not counted: a minted crate has to get the same
+             name whether or not a camp was put down first */
+          id: 'c' + containers.filter((c) => !c.camp).length, x: host.x, y: host.y, poi: host.id, tier: host.tier,
           opened: false, loot: null, name: null, clueId: cl.id
         });
         slot = containers.length - 1;

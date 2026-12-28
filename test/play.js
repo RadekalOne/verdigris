@@ -397,5 +397,211 @@ console.log('\n== a step is the same length indoors and out ==');
   VG.INT.zoom = 1;
 }
 
+console.log('\n== a building is a building ==');
+{
+  /* The flats had no walls: you walked through the bank. A building you can
+     go into is solid now. What matters more than the wall is everything the
+     wall must not break - the door, the crates in the yard, the post. */
+  let rooms = 0, doorsBad = [], startsBad = 0, cratesBad = 0, crates = 0, postsBad = [];
+  for (const seed of [4242, 7, 90210]) {
+    const w = VG.genWorld(seed);
+    const p = VG.newPlayer(w);
+    VG.Player = p; VG.World = w; VG.INT.active = null; VG.INT.doorLock = 0;
+    VG.INT.prepare(w);
+    const ss = VG.solids(w);
+    rooms += ss.length;
+    if (VG.blockedOutdoors(p.x, p.y, p.r, w)) startsBad++;
+    /* every door can be stood at, and standing there offers the door */
+    for (const poi of w.pois) {
+      if (!VG.INT.has(poi)) continue;
+      const d = VG.INT.doorWorld(poi);
+      let ok1 = false;
+      for (const off of [10, 14, 18, 24]) {
+        p.x = d.x; p.y = d.y + off;
+        if (VG.blockedOutdoors(p.x, p.y, p.r, w)) continue;
+        const t = VG.findTarget(p, w);
+        if (t && t.kind === 'door' && t.obj === poi) { ok1 = true; break; }
+      }
+      if (!ok1) doorsBad.push(poi.name);
+    }
+    /* every crate left in a yard can be reached from somewhere you can stand */
+    for (const c of w.containers) {
+      if (c.inside) continue;
+      crates++;
+      const cx = c.x * VG.TILE + VG.TILE / 2, cy = c.y * VG.TILE + VG.TILE / 2;
+      let can = false;
+      for (let r = 0; r <= 58 && !can; r += 6) for (let a = 0; a < 16 && !can; a++) {
+        const x = cx + Math.cos(a * Math.PI / 8) * r, y = cy + Math.sin(a * Math.PI / 8) * r;
+        if (!VG.blockedOutdoors(x, y, p.r, w)) can = true;
+      }
+      if (!can) cratesBad++;
+    }
+    /* every faction's post can be stood at */
+    for (const f of VG.FACTIONS) {
+      const poi = VG.postPoi(w, f.id);
+      if (!poi) continue;
+      let can = false;
+      const cx = poi.x * VG.TILE, cy = poi.y * VG.TILE;
+      for (let r = 0; r <= 140 && !can; r += 6) for (let a = 0; a < 24 && !can; a++) {
+        p.x = cx + Math.cos(a * Math.PI / 12) * r; p.y = cy + Math.sin(a * Math.PI / 12) * r;
+        if (!VG.blockedOutdoors(p.x, p.y, p.r, w) && VG.postPlace(w, f.id, p).here) can = true;
+      }
+      if (!can) postsBad.push(f.name + '@' + seed);
+    }
+  }
+  ok(rooms > 60, 'three worlds, ' + rooms + ' buildings with walls');
+  ok(startsBad === 0, 'no survey starts inside one');
+  ok(doorsBad.length === 0, 'every door can be walked up to and offers the way in' + (doorsBad.length ? ' NOT ' + doorsBad.slice(0, 5).join(', ') : ''));
+  ok(crates > 100 && cratesBad === 0, 'every one of the ' + crates + ' crates left outdoors can still be reached');
+  ok(postsBad.length === 0, 'and every faction post can still be stood at' + (postsBad.length ? ' NOT ' + postsBad.join(', ') : ''));
+
+  /* walking into one */
+  const { w, p } = arena();
+  VG.INT.prepare(w);
+  const s = VG.solids(w)[0];
+  const cy = s.y + s.h / 2;
+  p.x = s.x - 60; p.y = cy; p.aim = 0; VG.moveMode = 'screen'; VG.sprint = false;
+  for (let i = 0; i < FPS * 3; i++) VG.updatePlayer(p, 1 / FPS, { right: true }, w);
+  ok(p.x + p.r <= s.x + 0.01, 'walking at a wall stops you at it (' + (s.x - p.x - p.r).toFixed(1) + 'px short)');
+  const y0 = p.y;
+  for (let i = 0; i < FPS * 2; i++) VG.updatePlayer(p, 1 / FPS, { right: true, down: true }, w);
+  ok(p.y > y0 + 20, 'and walking at it on a slant slides you along it');
+  VG.sprint = true; p.stam = 100; p.x = s.x - 30; p.y = cy;
+  for (let i = 0; i < 30; i++) VG.updatePlayer(p, 0.05, { right: true }, w);
+  ok(!VG.blockedOutdoors(p.x, p.y, p.r, w) && p.x < s.x, 'a sprint on a slow frame does not get through');
+  VG.sprint = false;
+  /* however you got inside, you are put out */
+  p.x = s.x + s.w / 2; p.y = cy;
+  VG.updatePlayer(p, 1 / FPS, {}, w);
+  ok(!VG.blockedOutdoors(p.x, p.y, p.r, w), 'somebody found inside a wall is put outside it at once');
+  /* and so is the thing chasing you */
+  const e = foe(p, 'rusted', 0, { aggro: 2 });
+  e.x = (s.x + s.w / 2) / VG.TILE; e.y = cy / VG.TILE;
+  w.enemies.push(e);
+  p.x = s.x - 200; p.y = cy;
+  for (let i = 0; i < FPS; i++) { clock += 1000 / FPS; VG.updateEnemies(1 / FPS, p, w); }
+  ok(!VG.blockedOutdoors(e.x * VG.TILE, e.y * VG.TILE, 4, w), 'a thing hunting you goes round the building too');
+  VG.moveMode = 'pointer';
+  /* the things you stand on are not walls */
+  const wells = w.pois.filter((q) => VG.isWaterPoi(q));
+  ok(wells.length > 0, 'there are ' + wells.length + ' wells and water towers');
+  /* some of them have a pump house you can go into, and so have walls. What
+     matters is that every one of them can still be drunk from. */
+  let dry = 0;
+  for (const q of wells) {
+    let can = false;
+    for (let r = 0; r <= 120 && !can; r += 6) for (let a = 0; a < 24 && !can; a++) {
+      p.x = q.x * VG.TILE + Math.cos(a * Math.PI / 12) * r; p.y = q.y * VG.TILE + Math.sin(a * Math.PI / 12) * r;
+      if (!VG.blockedOutdoors(p.x, p.y, p.r, w) && VG.nearestWater(p, w) === q) can = true;
+    }
+    if (!can) dry++;
+  }
+  ok(dry === 0, 'and every one of them can still be stood at and drunk from');
+}
+
+console.log('\n== an account can be squared ==');
+{
+  /* A refused theory costs a point with the Ledger, the first Ledger
+     contract needs nought, and there was no way back from below it. */
+  const { w, p } = arena();
+  const cse = VG.allCases()[0], d = cse.deductions[0];
+  for (const f of d.inputs) p.knownFacts[f] = cse.id;
+  for (let i = 0; i < 4; i++) VG.answerQuestion(cse, d.id, 'not_the_answer', d.inputs, p);
+  ok(p.rep.ledger === -3 && VG.debtWith(p, 'ledger') === 3, 'four refused theories, the first of them free, put you three in the red');
+  ok(VG.settleCost(p, 'ledger') === 3 * VG.SETTLE.per, 'which is ' + VG.settleCost(p, 'ledger') + ' copper to clear');
+  ok(VG.debtWith(p, 'choir') === 0 && VG.settleAccount(p, 'choir', w).why === 'none', 'a faction you owe nothing takes nothing');
+  p.inv.scrap_copper = 40;
+  const far = VG.settleAccount(p, 'ledger', w);
+  ok(far.ok === false && far.why === 'away' && p.inv.scrap_copper === 40 && p.rep.ledger === -3, 'away from their post nothing is taken and nothing changes');
+  const post = VG.postPoi(w, 'ledger');
+  p.x = post.x * VG.TILE; p.y = post.y * VG.TILE;
+  p.inv.scrap_copper = VG.SETTLE.per * 2 + 1;
+  const part = VG.settleAccount(p, 'ledger', w);
+  ok(part.ok && part.points === 2 && p.rep.ledger === -1 && p.inv.scrap_copper === 1, 'at the post, copper for two points squares two and keeps the change');
+  ok(VG.settleAccount(p, 'ledger', w).why === 'short' && p.rep.ledger === -1, 'one copper is not a point');
+  p.inv.scrap_copper = 100;
+  const rest = VG.settleAccount(p, 'ledger', w);
+  ok(rest.ok && p.rep.ledger === 0 && p.inv.scrap_copper === 100 - VG.SETTLE.per, 'the rest clears it, and takes only what was owed');
+  ok(VG.settleAccount(p, 'ledger', w).why === 'none' && p.rep.ledger === 0, 'and it cannot be used to buy your way above nought');
+  const first = VG.QUESTS.find((q) => q.faction === 'ledger' && !(q.repNeeded > 0));
+  ok(!!first && p.rep.ledger >= (first.repNeeded || 0), 'so the first Ledger contract is open to you again');
+}
+
+console.log('\n== the compass points at the file ==');
+{
+  /* Mavis's review, 2026-12-28: the compass named the nearest building of
+     any kind. Measured over 40 surveys, one the file had no use for in 32. */
+  let bad = 0, named = 0, none = 0;
+  for (let s = 1; s <= 8; s++) {
+    const w = VG.genWorld(s * 7919), p = VG.newPlayer(w);
+    VG.INT.prepare(w);
+    const l = VG.fileLead(p, w);
+    if (!l) { none++; continue; }
+    if (VG.wantedTypes(p).indexOf(l.poi.type) < 0) bad++;
+    if (!l.charted && l.name.indexOf(l.poi.name) >= 0) named++;
+  }
+  ok(none === 0 && bad === 0, 'on a fresh survey it always points at a kind of building the file needs');
+  ok(named === 0, 'and never gives away the name of one nobody has charted');
+  const { w, p } = arena();
+  VG.INT.prepare(w);
+  const a = VG.fileLead(p, w);
+  a.poi.discovered = true;
+  ok(VG.fileLead(p, w).name === a.poi.name, 'charted, it is called by its name');
+  for (const i of a.poi.containers) { const c = w.containers[i]; c.opened = true; if (c.clueId) p.readClues[c.clueId] = true; }
+  const b = VG.fileLead(p, w);
+  ok(!b || b.poi !== a.poi, 'emptied, it is not pointed at again');
+  /* whatever has been emptied, a building that still holds evidence stays */
+  const cse = VG.openCase(p), left = cse.clues.filter((cl) => !p.readClues[cl.id]);
+  for (const c of w.containers) if (!c.clueId) c.opened = true;
+  const last = VG.fileLead(p, w);
+  ok(left.length > 0 && !!last && last.poi.containers.some((i) => w.containers[i].clueId && !p.readClues[w.containers[i].clueId]),
+    'with every other crate in the world emptied, it leads to one that holds evidence');
+  for (const cl of cse.clues) p.readClues[cl.id] = true;
+  ok(VG.fileLead(p, w) === null, 'and with the file read there is nowhere left to send you');
+}
+
+console.log('\n== a stuck question says what kind of thing it wants ==');
+{
+  const { p } = arena();
+  const cse = VG.allCases()[0];
+  const lead = (d) => VG.questionLead(cse, d, p);
+  ok(cse.deductions.every((d) => lead(d) === ''), 'before you have read anything it says nothing');
+  for (const cl of cse.clues.slice(0, 2)) { p.readClues[cl.id] = true; p.knownFacts[cl.fact] = cse.id; }
+  const stuck = VG.fileQuestions(cse, p).filter((q) => !q.ready && !q.done);
+  ok(stuck.length > 0 && stuck.every((q) => /something kept in a|answer to question \d/.test(q.lead)), 'after two, every question still short of facts has a lead: "' + stuck[0].lead + '"');
+  const labels = cse.facts.map((f) => f.label);
+  ok(stuck.every((q) => labels.every((l) => q.lead.indexOf(l) < 0)), 'and none of them says what the evidence is');
+  ok(VG.fileQuestions(cse, p).filter((q) => q.ready).every((q) => q.lead === ''), 'a question you can answer gives no lead: which facts it wants is the puzzle');
+  let blank = 0;
+  for (const c of VG.allCases()) {
+    const q = VG.newPlayer(VG.World);
+    for (const cl of c.clues.slice(0, 2)) q.readClues[cl.id] = true;
+    for (const d of c.deductions) if (!VG.questionLead(c, d, q)) blank++;
+  }
+  ok(blank === 0, 'and it works for every question in all ' + VG.allCases().length + ' files');
+}
+
+console.log('\n== a grade is felt ==');
+{
+  const { p } = arena();
+  const d1 = VG.attackDamage(p);
+  p.level = 5;
+  ok(Math.abs(VG.attackDamage(p) / d1 - 1.12) < 1e-9, 'four grades up, you hit 12% harder (' + d1 + ' -> ' + VG.attackDamage(p).toFixed(1) + ')');
+}
+
+console.log('\n== the side panels get out of the way ==');
+{
+  VG.INT.active = null; VG.setHudMode(0);
+  ok(VG.hudLook() === 'solid', 'on the flats the side panels are solid');
+  VG.INT.active = { tpl: VG.INTERIOR_BY_KEY.diner, poi: { id: 'x' } };
+  ok(VG.hudLook() === 'ghost', 'in a room they go see-through on their own');
+  VG.INT.active = null;
+  ok(VG.setHudMode(1) === 1 && VG.hudLook() === 'ghost', 'U makes them see-through anywhere');
+  ok(VG.setHudMode(2) === 2 && VG.hudLook() === 'hidden' && store['verdigris.hud'] === '2', 'again hides them, and that is remembered');
+  ok(VG.setHudMode(3) === 0 && VG.hudLook() === 'solid', 'and once more brings them back');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  ok(/#hud\.ghost #comms/.test(html) && !/#hud\.(compact|ghost) #(hotbar|stats|log)/.test(html), 'the bars, the hotbar and the log are never touched');
+}
+
 console.log(fail ? '\nFAILED ' + fail + ' check(s)' : '\nall checks passed');
 process.exit(fail ? 1 : 0);

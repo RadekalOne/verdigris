@@ -110,8 +110,17 @@ window.VG = window.VG || {};
     A.musicVol = c.createGain();
     A.musicVol.gain.value = A.vol.music;
     target.music = A.vol.music;
-    A.musicBus.connect(A.musicVol);
+    /* the walking music goes through one more gain, so a fight can push it
+       down without touching the fade-in or the slider */
+    A.calmDuck = c.createGain();
+    A.calmDuck.gain.value = 1;
+    A.musicBus.connect(A.calmDuck);
+    A.calmDuck.connect(A.musicVol);
     A.musicVol.connect(A.master);
+    /* and the fight has a bus of its own, under the same slider */
+    A.fightBus = c.createGain();
+    A.fightBus.gain.value = 0;
+    A.fightBus.connect(A.musicVol);
 
     /* the wind is a layer of its own, not part of the music: you can keep the
        music and drop the wind entirely */
@@ -364,7 +373,7 @@ window.VG = window.VG || {};
   function noise(opts) {
     if (!A.ready) return;
     const c = A.ctx;
-    const t = now() + (opts.when || 0);
+    const t = (opts.at != null) ? opts.at : now() + (opts.when || 0);
     const s = noiseSource();
     const f = c.createBiquadFilter();
     f.type = opts.filter || 'bandpass';
@@ -614,6 +623,242 @@ window.VG = window.VG || {};
     }
   };
 
+  /* ================= the fight ================= */
+  /* The flats had one piece of music and it did not care what was happening
+     to you. A thing could be running at you with its arm up and the score
+     went on being a quiet walk.
+
+     This is a second piece, at 150 to the minute, and it is built in layers
+     that come in as the trouble does:
+
+       1  something is looking at you    kick, ticking hats, a low pedal
+       2  something is coming            full kit, a moving bass, stabs, and
+                                         the tune - on a brass voice
+       3  you are losing, or it is big   a second horn a third under the
+                                         first, sixteenth hats, a crash
+
+     The tune is not a new tune. It is this survey's own walking theme - the
+     four steps the quiet music keeps coming back to - played five times
+     faster, in the full minor scale, over chords that move. A player who
+     has been walking to it for an hour hears it turn round and fight. */
+  const F_STEP = 0.1;             /* a sixteenth at 150 */
+  const F_BAR = 1.6;
+  const MINOR = [0, 2, 3, 5, 7, 8, 10];
+  const F_CHORDS = {
+    Am: { root: 110, tones: [0, 2, 4], stab: [220, 261.63, 329.63] },
+    F: { root: 87.31, tones: [5, 0, 2], stab: [174.61, 220, 261.63] },
+    C: { root: 130.81, tones: [2, 4, 6], stab: [196, 261.63, 329.63] },
+    G: { root: 98, tones: [6, 1, 3], stab: [196, 246.94, 293.66] },
+    Dm: { root: 73.42, tones: [3, 5, 0], stab: [220, 293.66, 349.23] },
+    /* the one chord with a note from outside: the G is raised, which is
+       what makes the last two bars lean back toward the start */
+    E: { root: 82.41, tones: [4, 6, 1], stab: [207.65, 246.94, 329.63], sharp: 6 }
+  };
+  const F_PROG = ['Am', 'F', 'C', 'G', 'Am', 'F', 'Dm', 'E'];
+  /* how far up each two-bar phrase starts: the second half climbs */
+  const F_LIFT = [0, 0, 1, 1, 0, 0, 2, 2];
+  /* a two-bar phrase: [sixteenth it starts on, how many it lasts, what it is].
+     A number is a step of the theme; 'c' holds the chord; 't' is the top. */
+  const F_CALL = [[0, 3, 0], [3, 3, 1], [6, 2, 2], [8, 6, 3], [16, 2, 3], [18, 2, 2], [20, 2, 1], [22, 2, 2], [24, 8, 'c']];
+  const F_ANSWER = [[0, 3, 0], [3, 3, 1], [6, 2, 2], [8, 4, 3], [12, 4, 2], [16, 6, 't'], [22, 2, 'u'], [24, 8, 'c']];
+  /* the horn's range: E4 to A5 concert, which a trumpet can actually play */
+  const F_LOW = -3, F_HIGH = 7;
+  const THEME_SHAPES = [[0, 1, -1, -2], [0, -1, 1, 2], [0, 2, 1, -1], [0, 1, 2, -1], [0, -2, -1, 1]];
+
+  /* A survey keeps its tune: the theme comes from the world's seed, so the
+     music you walked to yesterday is the music you walk to today. */
+  A.setTheme = function (seed) {
+    A.theme = THEME_SHAPES[(((seed | 0) % THEME_SHAPES.length) + THEME_SHAPES.length) % THEME_SHAPES.length];
+    return A.theme;
+  };
+
+  function nearTone(ch, d) {
+    let best = ch.tones[0], bd = 99;
+    for (let o = -1; o <= 1; o++) {
+      for (const t of ch.tones) {
+        const c = t + 7 * o;
+        if (c < F_LOW || c > F_HIGH) continue;
+        const dist = Math.abs(c - d);
+        if (dist < bd || (dist === bd && c < best)) { bd = dist; best = c; }
+      }
+    }
+    return best;
+  }
+  function degMidi(d, sharp) {
+    const o = Math.floor(d / 7), i = ((d % 7) + 7) % 7;
+    return 69 + MINOR[i] + (sharp ? 1 : 0) + 12 * o;
+  }
+  function midiFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* The whole sixteen bars, as notes. Pure: the same theme always gives the
+     same tune, which is what lets it be printed for somebody to play. */
+  A.fightTune = function (theme) {
+    theme = theme || A.theme || THEME_SHAPES[0];
+    const out = [];
+    for (let k = 0; k < 8; k++) {
+      const name = F_PROG[k], ch = F_CHORDS[name];
+      const shape = (k % 2) ? F_ANSWER : F_CALL;
+      const start = nearTone(ch, 4 + F_LIFT[k]);
+      let cur = start;
+      for (const n of shape) {
+        const what = n[2];
+        let d;
+        if (typeof what === 'number') d = start + (theme[what] - theme[0]);
+        else if (what === 'c') d = nearTone(ch, cur);
+        else if (what === 't') d = nearTone(ch, F_HIGH);
+        else d = nearTone(ch, F_HIGH) - 1;
+        d = Math.max(F_LOW, Math.min(F_HIGH, d));
+        /* the strong places land on the chord */
+        if (n[0] === 0 || n[0] === 8 || n[0] === 24) d = nearTone(ch, d);
+        cur = d;
+        const sharp = ch.sharp !== undefined && (((d % 7) + 7) % 7) === ch.sharp;
+        out.push({ phrase: k, step: n[0], len: n[1], deg: d, midi: degMidi(d, sharp), chord: name });
+      }
+    }
+    return out;
+  };
+
+  /* The tune written out, at concert pitch and for a B-flat trumpet (a tone
+     higher). A dash is a held note; a bar line is a bar line. */
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  function midiName(m) { return NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+  A.fightTuneText = function (theme) {
+    const tune = A.fightTune(theme);
+    const lines = { concert: [], trumpet: [] };
+    for (let k = 0; k < 8; k++) {
+      const notes = tune.filter((n) => n.phrase === k);
+      for (const key of ['concert', 'trumpet']) {
+        const up = key === 'trumpet' ? 2 : 0;
+        const bar = (lo, hi) => notes.filter((n) => n.step >= lo && n.step < hi)
+          .map((n) => midiName(n.midi + up) + (n.len >= 6 ? '—' : '')).join(' ');
+        lines[key].push(F_PROG[k] + ':  ' + bar(0, 16) + '  |  ' + bar(16, 32));
+      }
+    }
+    return lines;
+  };
+
+  /* the horn: a saw and a square through a filter that opens fast and
+     settles, which is the blat at the front of a brass note; the long ones
+     get a vibrato that arrives late, the way a player adds it */
+  function horn(freq, at, dur, gain, bus) {
+    const c = A.ctx;
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(520, at);
+    f.frequency.linearRampToValueAtTime(3000, at + 0.035);
+    f.frequency.linearRampToValueAtTime(1750, at + 0.15);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(gain, at + 0.018);
+    g.gain.setValueAtTime(gain * 0.86, at + Math.max(0.03, dur - 0.05));
+    g.gain.linearRampToValueAtTime(0.0001, at + dur);
+    const oscs = [['sawtooth', 1], ['square', 0.32]].map((d) => {
+      const o = c.createOscillator();
+      o.type = d[0]; o.frequency.value = freq;
+      const og = c.createGain(); og.gain.value = d[1];
+      o.connect(og); og.connect(f);
+      o.start(at); o.stop(at + dur + 0.05);
+      return o;
+    });
+    if (dur > 0.36) {
+      const lfo = c.createOscillator(), depth = c.createGain();
+      lfo.frequency.value = 5.6;
+      depth.gain.setValueAtTime(0, at + 0.16);
+      depth.gain.linearRampToValueAtTime(freq * 0.007, at + 0.34);
+      lfo.connect(depth);
+      for (const o of oscs) depth.connect(o.frequency);
+      lfo.start(at); lfo.stop(at + dur + 0.05);
+    }
+    f.connect(g);
+    g.connect(bus || A.fightBus);
+    if (A.rev) { const w = c.createGain(); w.gain.value = 0.22; g.connect(w); w.connect(A.rev); }
+  }
+
+  const kick = (at, g) => tone({ type: 'sine', freq: 150, to: 42, gain: g || 0.3, dur: 0.15, bus: A.fightBus, at: at });
+  const snare = (at) => {
+    noise({ filter: 'bandpass', freq: 1900, q: 0.7, gain: 0.15, dur: 0.13, bus: A.fightBus, at: at });
+    tone({ type: 'triangle', freq: 205, to: 140, gain: 0.08, dur: 0.08, bus: A.fightBus, at: at });
+  };
+  const hat = (at, g) => noise({ filter: 'highpass', freq: 7200, gain: g || 0.03, dur: 0.035, bus: A.fightBus, at: at });
+  const bassNote = (f, at, g, cut) => tone({ type: 'square', freq: f, gain: g, dur: 0.18, attack: 0.006, filter: 'lowpass', cutoff: cut || 420, bus: A.fightBus, at: at });
+
+  function scheduleFightBar(at, level) {
+    const k = Math.floor(A.fBar / 2) % 8, half = A.fBar % 2;
+    const ch = F_CHORDS[F_PROG[k]];
+    const S = (n) => at + n * F_STEP;
+    if (level <= 1) {
+      /* something is looking at you: a pulse and nothing else */
+      kick(S(0), 0.22); kick(S(8), 0.18);
+      for (let i = 0; i < 16; i += 2) hat(S(i), i % 4 ? 0.014 : 0.022);
+      for (let i = 0; i < 16; i += 2) bassNote(110, S(i), 0.05, 300);
+      return;
+    }
+    /* the kit */
+    kick(S(0)); kick(S(6), 0.22); kick(S(8)); kick(S(11), 0.2);
+    snare(S(4)); snare(S(12));
+    if (half === 1) { snare(S(14)); snare(S(15)); }          /* the turn into the next phrase */
+    const hats = level >= 3 ? 1 : 2;
+    for (let i = 0; i < 16; i += hats) hat(S(i), i % 4 === 2 ? 0.04 : 0.026);
+    if (level >= 3 && half === 0 && A.fBar % 4 === 0) noise({ filter: 'highpass', freq: 4200, gain: 0.05, dur: 0.8, bus: A.fightBus, at: S(0) });
+    /* the bass: root and octave, eight to the bar, with a push into the next */
+    for (let i = 0; i < 16; i += 2) bassNote(ch.root * ((i % 8 === 6) ? 2 : 1), S(i), 0.085);
+    /* the stabs, on the backs of two and four */
+    for (const st of [6, 14]) for (const f of ch.stab) {
+      tone({ type: 'sawtooth', freq: f, gain: 0.02, dur: 0.14, attack: 0.005, filter: 'lowpass', cutoff: 1900, bus: A.fightBus, at: S(st) });
+    }
+    /* the tune */
+    if (!A.fTune) A.fTune = A.fightTune(A.theme);
+    for (const n of A.fTune) {
+      if (n.phrase !== k) continue;
+      if (n.step < half * 16 || n.step >= half * 16 + 16) continue;
+      const t = S(n.step - half * 16), dur = n.len * F_STEP * 0.94;
+      horn(midiFreq(n.midi), t, dur, 0.075);
+      if (level >= 3) {
+        /* the second horn, a third under the first, on the chord where it can be */
+        const low = Math.max(F_LOW, n.deg - 2);
+        const sharp = ch.sharp !== undefined && (((low % 7) + 7) % 7) === ch.sharp;
+        horn(midiFreq(degMidi(low, sharp)), t + 0.012, dur, 0.042);
+      }
+    }
+  }
+
+  A.fightAhead = function (until) {
+    if (!A.ready || !A.fLevel) { A.fNext = 0; return; }
+    const t = A.ctx.currentTime;
+    if (!A.fNext || A.fNext < t - 0.2) {
+      /* a fight starts from the top of the tune, behind a breath of noise */
+      A.fNext = t + 0.1; A.fBar = 0; A.fTune = null;
+      noise({ filter: 'bandpass', freq: 600, to: 4000, q: 0.8, gain: 0.05, dur: 0.12, bus: A.fightBus, at: t });
+    }
+    let guard = 0;
+    while (A.fNext < until && guard++ < 8) {
+      scheduleFightBar(A.fNext, A.fLevel);
+      A.fNext += F_BAR; A.fBar++;
+    }
+  };
+
+  /* it is over and you are the one standing: four notes up the chord */
+  A.fightWon = function () {
+    if (!A.ready) return;
+    const t = A.ctx.currentTime + 0.12, bus = A.musicVol;
+    const up = [69, 72, 76, 81];
+    up.forEach((m, i) => horn(midiFreq(m), t + i * 0.13, i === 3 ? 0.9 : 0.12, 0.07, bus));
+    horn(midiFreq(76), t + 0.39, 0.9, 0.04, bus);
+    horn(midiFreq(72), t + 0.39, 0.9, 0.032, bus);
+  };
+
+  /* How bad it is, 0 to 3, with a little memory: the music comes in at once
+     and leaves slowly, so one step out of range does not stop the band. */
+  A.fightStep = function (dt, want, killed) {
+    want = want | 0;
+    const was = A.fLevel || 0;
+    if (want >= was) { A.fLevel = want; A.fHold = 2.6; }
+    else { A.fHold = (A.fHold || 0) - dt; if (A.fHold <= 0) { A.fLevel = want; A.fHold = 1.2; } }
+    if (!was && A.fLevel) A.fKills = killed || 0;
+    if (was >= 2 && !A.fLevel && (killed || 0) > (A.fKills || 0)) A.fightWon();
+    return A.fLevel;
+  };
+
   /* ---------- per-frame update ---------- */
 
   /* Ambience parameters are written straight to the node and eased toward their
@@ -666,6 +911,14 @@ window.VG = window.VG || {};
 
     /* the music, kept half a second ahead of the audio clock */
     A.musicAhead(t + 0.6);
+
+    /* the fight: a bar at a time, so it answers within a bar */
+    const lvl = A.fightStep(dt, info.fight, info.killed);
+    if (A.fightBus) {
+      easeParam(A.fightBus.gain, lvl ? 1 : 0, Math.min(1, dt / (lvl ? 0.08 : 0.5)));
+      easeParam(A.calmDuck.gain, lvl >= 2 ? 0.1 : (lvl === 1 ? 0.5 : 1), Math.min(1, dt / 0.6));
+    }
+    A.fightAhead(t + 0.25);
   };
 
   /* ---------- settings ---------- */

@@ -28,7 +28,9 @@ window.VG.GFX = window.VG.GFX || {};
 
   function ensureLight(ctx) {
     const vp = viewport(ctx);
-    if (!lightCv || lw !== vp.w || lh !== vp.h) {
+    /* rebuilt when the drawing scale changes too, not only the window: a
+       light layer at the old scale has to be resampled onto every frame */
+    if (!lightCv || lw !== vp.w || lh !== vp.h || Math.abs(lscale - vp.scale) > 1e-6) {
       lw = vp.w; lh = vp.h; lscale = vp.scale;
       lightCv = document.createElement('canvas');
       lightCv.width = Math.max(1, Math.floor(lw * lscale));

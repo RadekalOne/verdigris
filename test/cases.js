@@ -355,14 +355,15 @@ console.log('\n== the Office asks you to answer for it ==');
     'the options are not in deduction order (' + positions.join(',') + ')');
   ok(new Set(positions).size > 1, 'and the right answer does not sit in the same place for every question');
 
-  /* a wrong theory is rejected, and it costs */
+  /* a wrong theory is rejected. The first on a question is free */
   const repBefore = p.rep.ledger || 0;
   const wrong = VG.answerQuestion(FIRST, ded.id, 'not_a_fact', ded.inputs.slice(), p);
   ok(!wrong.ok, 'a wrong answer is rejected');
-  ok((p.rep.ledger || 0) < repBefore, 'a rejected theory costs standing with the Ledger');
+  ok((p.rep.ledger || 0) === repBefore && wrong.cost === 0, 'the first rejected theory on a question is free');
+  ok(p.rejectedTheories[ded.id] === 1, 'but it is still written into the file');
   ok(p.knownFacts[ded.output] === undefined, 'a rejected theory establishes nothing');
 
-  /* the wrong evidence is rejected the same way, and costs the same way.
+  /* the wrong evidence is rejected the same way, and the second one costs.
      The Office used to charge for the first mistake on a question only and
      then say which half of the answer was wrong - so a player could work
      out the reading by elimination, then the evidence by elimination, and
@@ -370,7 +371,7 @@ console.log('\n== the Office asks you to answer for it ==');
   const repAfter = p.rep.ledger || 0;
   const wrong2 = VG.answerQuestion(FIRST, ded.id, ded.output, [ded.inputs[0]], p);
   ok(!wrong2.ok, 'citing the wrong evidence is rejected');
-  ok((p.rep.ledger || 0) < repAfter, 'and a second wrong theory costs standing too');
+  ok((p.rep.ledger || 0) < repAfter, 'and the second wrong theory on it costs standing');
   ok(wrong2.reason === wrong.reason, 'and the Office says the same thing either way (' + wrong2.reason + ')');
   ok(!/evidence|reading|claim/i.test(wrong2.reason), 'it does not say which half of the answer was wrong');
 
