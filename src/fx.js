@@ -254,6 +254,33 @@ window.VG = window.VG || {};
     if (!showing) next();
   };
 
+  /* ---------- the radio, when it matters ---------- */
+  /* Under the compass, where the player is already looking for the way, and
+     drawn over a room as well: the radio card stands down indoors, which is
+     exactly where a raid used to be missed. It stays long enough to read. */
+  const heard = [];
+  let alerting = false;
+  FX.alertHold = function (text) { return Math.min(12000, 4000 + String(text || '').length * 55); };
+  function nextAlert() {
+    const el = document.getElementById('alert');
+    if (!el || !el.classList) { heard.length = 0; alerting = false; return; }
+    const a = heard.shift();
+    if (!a) { alerting = false; el.classList.remove('on'); return; }
+    alerting = true;
+    el.className = 'k-' + a.kind;
+    el.innerHTML = '<div class="k">' + VG.htmlEscape(a.head) + (a.who && a.who !== 'BAND' ? ' &middot; ' + VG.htmlEscape(a.who) : '') + '</div>' +
+      '<div class="t">' + VG.htmlEscape(a.text) + '</div>' +
+      '<div class="s"><b>M</b> map &middot; <b>T</b> hear it again</div>';
+    void el.offsetWidth;
+    el.classList.add('on');
+    setTimeout(nextAlert, FX.alertHold(a.text));
+  }
+  FX.radioAlert = function (head, who, text, kind) {
+    if (heard.length > 2) heard.shift();
+    heard.push({ head: head, who: who, text: text, kind: kind });
+    if (!alerting) nextAlert();
+  };
+
   /* ---------- the saved pip ---------- */
   FX.saved = function () {
     const el = document.getElementById('savepip');

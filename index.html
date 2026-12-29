@@ -67,6 +67,18 @@
     background:rgba(12,14,11,.8);border:1px solid var(--line);padding:3px 14px;font-size:10px;
     letter-spacing:.16em;color:var(--dim)}
   #compass b{color:var(--amber)}
+  /* the radio, when it is asking something of you */
+  #alert{position:absolute;left:50%;top:42px;transform:translate(-50%,-10px);width:470px;max-width:44vw;
+    background:rgba(12,14,11,.95);border:1px solid var(--amber);border-left-width:5px;padding:7px 14px 8px;
+    opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:6}
+  #alert.on{opacity:1;transform:translate(-50%,0);animation:alertflash .45s 3}
+  #alert .k{color:var(--amber);font-size:11px;letter-spacing:.16em}
+  #alert .t{color:var(--ink);font-size:13px;line-height:1.5;margin-top:3px}
+  #alert .s{color:var(--dim);font-size:10px;margin-top:4px}
+  #alert .s b{color:var(--amber);font-weight:400}
+  #alert.k-call{border-color:var(--cyan)} #alert.k-call .k{color:var(--cyan)}
+  #alert.k-raid{border-color:var(--rust)} #alert.k-raid .k{color:#e0a793}
+  @keyframes alertflash{50%{background:rgba(74,60,26,.97)}}
   #minimap{position:absolute;right:10px;top:10px;width:172px;height:172px;
     background:rgba(12,14,11,.85);border:1px solid var(--line)}
   #minimap canvas{width:100%;height:100%;display:block}
@@ -107,22 +119,28 @@
   #hud.ghost #weather, #hud.ghost #minimap{opacity:.34}
   #hud #rep, #hud #comms, #hud #hints, #hud #threat, #hud #weather, #hud #minimap{transition:opacity .25s}
   #hud.ghost #hudtip{display:block}
+  /* a message that has just come in is never see-through */
+  #comms.new{animation:commsnew 6s}
+  @keyframes commsnew{0%,60%{opacity:1;border-color:var(--amber)}5%{background:rgba(74,60,26,.95)}}
+  @media (prefers-reduced-motion:reduce){#alert.on,#log div{animation:none}}
   #hudtip{position:absolute;left:14px;top:150px;font-size:9px;letter-spacing:.1em;color:var(--faint);
     background:rgba(12,14,11,.6);padding:1px 7px;display:none}
   #hud.compact #hudtip{display:block}
   .hbkeys{font-size:10px;letter-spacing:.08em;color:var(--dim);white-space:nowrap;
     background:rgba(12,14,11,.82);padding:2px 9px}
-  #log{position:absolute;left:10px;bottom:66px;width:400px;font-size:11px;display:flex;
+  .hbkeys b{color:var(--amber);font-weight:400}
+  #log{position:absolute;left:10px;bottom:164px;width:400px;font-size:12px;display:flex;
     flex-direction:column-reverse;gap:2px}
   #log div{background:rgba(12,14,11,.7);padding:2px 7px;border-left:2px solid var(--line2);
-    color:var(--ink);animation:fade .3s}
+    color:var(--ink);animation:fade .3s,lognew 1.6s}
   #log div.good{border-left-color:var(--green);color:#c3d69a}
   #log div.bad{border-left-color:var(--rust);color:#e0a793}
   #log div.clue{border-left-color:var(--amber);color:#f0d59a}
+  @keyframes lognew{0%,40%{background:rgba(92,76,34,.95)}}
   @keyframes fade{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 
   /* ---- radio traffic ---- */
-  #comms{position:absolute;left:10px;top:300px;width:302px;font-size:10px;
+  #comms{position:absolute;z-index:3;left:10px;top:300px;width:302px;font-size:10px;
     background:rgba(12,14,11,.74);border:1px solid var(--line);padding:6px 8px}
   #comms .hdr{color:var(--amber);letter-spacing:.14em;font-size:9px;
     border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:5px;
@@ -155,7 +173,7 @@
   #prompt{position:absolute;left:50%;top:58%;transform:translateX(-50%);background:rgba(12,14,11,.9);
     border:1px solid var(--line2);padding:4px 12px;font-size:11px;color:var(--ink);display:none}
   #prompt b{color:var(--amber)}
-  #coach{position:absolute;left:50%;bottom:88px;transform:translateX(-50%);background:rgba(12,14,11,.92);
+  #coach{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);background:rgba(12,14,11,.92);
     border:1px solid var(--line2);border-left:2px solid var(--amber);padding:5px 12px;font-size:11px;
     color:var(--ink);display:none;max-width:660px;line-height:1.55}
   #coach .k{color:var(--amber);font-size:9px;letter-spacing:.16em;margin-right:9px}
@@ -202,9 +220,15 @@
   #journal{left:50%;top:50%;transform:translate(-50%,-50%);width:820px;height:540px}
   #map{left:50%;top:50%;transform:translate(-50%,-50%);width:720px;height:720px;max-height:88vh}
   #codex{left:50%;top:50%;transform:translate(-50%,-50%);width:700px;height:500px}
+  #ask{left:50%;top:50%;transform:translate(-50%,-50%);width:640px;height:540px;max-height:88vh}
+  #ask [data-ask]{cursor:pointer}
   #craft{left:50%;top:50%;transform:translate(-50%,-50%);width:740px;height:500px}
   #contracts{left:50%;top:50%;transform:translate(-50%,-50%);width:760px;height:520px}
   #endgame{left:50%;top:50%;transform:translate(-50%,-50%);width:680px;height:auto;max-height:86vh}
+  #help-index{position:sticky;top:-11px;margin:-11px -12px 0;padding:8px 12px 5px;background:var(--panel);
+    border-bottom:1px solid var(--line2);z-index:1}
+  #help-index span{display:inline-block;cursor:pointer;font-size:11px;color:var(--dim);margin:0 14px 4px 0}
+  #help-index span:hover{color:var(--amber)}
   #help{left:50%;top:50%;transform:translate(-50%,-50%);width:700px;height:540px;max-height:88vh}
   #options{left:50%;top:50%;transform:translate(-50%,-50%);width:480px;height:auto;max-height:86vh}
   .optrow{display:flex;align-items:center;gap:10px;margin:10px 0 2px}
@@ -291,6 +315,7 @@
       <div id="comms-list"><div class="empty">Nothing on the band but carrier.</div></div>
     </div>
     <div id="compass"></div>
+    <div id="alert"></div>
     <div id="minimap" class="card"><canvas id="mm" width="172" height="172"></canvas></div>
     <div id="weather" class="card"><div class="t"></div><div class="d"></div></div>
     <div id="hints" class="card">
@@ -343,6 +368,11 @@
     <h2>Workbench <small id="craft-station"></small></h2>
     <div class="pbody" id="craft-body"></div></div>
 
+  <!-- ASK THE OFFICE -->
+  <div class="panel" id="ask"><div class="close">×</div>
+    <h2>Ask the Office</h2>
+    <div class="pbody" id="ask-body"></div></div>
+
   <!-- CONTRACTS -->
   <div class="panel" id="contracts"><div class="close">×</div>
     <h2>Contracts</h2>
@@ -372,7 +402,7 @@
     <div class="go" id="btn-start">BEGIN SURVEY</div>
     <div class="again" id="btn-new">START A NEW SURVEY</div>
     <div class="hint">mouse aims · W walk toward it · S back · A D sidestep · SHIFT sprint · E interact · TAB inventory · J journal · M map · C codex · 1-5 hotbar</div>
-    <div class="hint">Press <b>H</b> at any time for the field manual · <b>O</b> for sound options · <b>N</b> to mute</div>
+    <div class="hint">Press <b>H</b> at any time for the field manual · <b>T</b> to ask what to do · <b>O</b> for sound options · <b>N</b> to mute</div>
   </div>
 </div>
 
@@ -401,6 +431,7 @@
 <script src="src/save.js"></script>
 <script src="src/audio.js"></script>
 <script src="src/help.js"></script>
+<script src="src/ask.js"></script>
 <script src="src/main.js"></script>
 </body>
 </html>

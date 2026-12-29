@@ -236,6 +236,29 @@ window.VG = window.VG || {};
     return !!(c.clueId && p && !(p.readClues && p.readClues[c.clueId]));
   };
 
+  /* Would searching it tell the player anything new? A crate left half full
+     because the pack was full is worth coming back to for copper, but it has
+     been looked in: it is not a lead, and sending somebody back to it for
+     evidence sends them round in a circle. */
+  VG.crateUnseen = function (c, p) {
+    if (!VG.crateSearchable(c, p)) return false;
+    return !c.partial || !!(c.clueId && p && !(p.readClues && p.readClues[c.clueId]));
+  };
+
+  /* How fast the air at a place puts dose into somebody standing in it, a
+     second. The walk and the Office both ask this, so the Office cannot call
+     a place safe that the walk would kill you in. */
+  VG.doseRateAt = function (world, p, x, y) {
+    const tx = Math.floor(x / VG.TILE), ty = Math.floor(y / VG.TILE);
+    const zone = VG.BIOME[world.biomeAt(tx, ty)] || {};
+    const dYard = VG.dist(tx, ty, world.yard.x, world.yard.y);
+    let r = zone.key === 'refinery' ? 1.9 : zone.key === 'salt' ? 0.30 : zone.key === 'dune' ? 0.16 : 0;
+    if (dYard < 46) r += (46 - dYard) * 0.10;
+    if (VG.weather && VG.weather.haze) r += 0.75;
+    if (p && p.inv.aid_filter > 0) r *= 0.35;
+    return r;
+  };
+
   VG.equipWeapon = function (p, id) {
     if (!VG.item(id) || VG.item(id).cat !== 'weapon') return false;
     p.weapon = id;
@@ -343,6 +366,65 @@ window.VG = window.VG || {};
     return true;
   };
 
+  /* ---------- eating and drinking ---------- */
+  /* Rad, playing: "I'm low on food and don't know how to consume or find
+     it". Eating was: find the tin in the bar, press its number, press SPACE
+     - and a tin in the pack that was not in the bar could not be eaten that
+     way at all. One key now, the same as Q. It sees to whichever of the two
+     is lower, looks in the whole pack, and wastes as little as it can. */
+  VG.HUNGRY = 55;
+  VG.needItems = function (p, stat) {
+    const out = [];
+    for (const id in ((p && p.inv) || {})) {
+      if (!(p.inv[id] > 0)) continue;
+      const it = VG.item(id);
+      if (it && it.cat === 'aid' && !it.passive && it.stats && it.stats[stat] > 0) out.push(it);
+    }
+    out.sort((a, b) => a.stats[stat] - b.stats[stat]);
+    return out;
+  };
+  VG.needCount = function (p, stat) {
+    let n = 0;
+    for (const it of VG.needItems(p, stat)) n += p.inv[it.id] || 0;
+    return n;
+  };
+  /* where to get it, when there is none in the pack */
+  VG.foodAdvice = function (p) {
+    const cf = VG.closestFood && VG.World ? VG.closestFood(p, VG.World) : null;
+    if (!cf) return 'Every store on the flats is empty. A workbench makes a Ration Tin from cloth and ceramic (K).';
+    if (cf.here) return 'There is food in this building: press E at the marked crate.';
+    return 'Nearest food: ' + cf.poi.name + ', ' + Math.round(cf.dist) + 'm ' + cf.dir + '. Go in and search the crates (E).';
+  };
+  VG.waterAdvice = function (p) {
+    const cw = VG.closestWater && VG.World ? VG.closestWater(p, VG.World) : null;
+    return cw ? 'Nearest water: ' + cw.poi.name + ', ' + Math.round(cw.dist) + 'm ' + cw.dir + '. Press R there.' : 'Press R at a well to drink.';
+  };
+  VG.quickEat = function (p) {
+    p = p || VG.Player;
+    if (!p) return false;
+    const say = (m, c) => { if (VG.log) VG.log(m, c); };
+    const needs = [
+      { bar: 'food', stat: 'food', verb: 'Ate', word: 'food' },
+      { bar: 'water', stat: 'thirst', verb: 'Drank', word: 'water' }
+    ].filter((n) => p[n.bar] < 95).sort((a, b) => p[a.bar] - p[b.bar]);
+    if (!needs.length) { say('You are not hungry or thirsty.', 'muted'); return false; }
+    for (let i = 0; i < needs.length; i++) {
+      const n = needs[i], have = VG.needItems(p, n.stat);
+      /* the worse need comes first; the other is only seen to if it is
+         really low, so a hungry player does not drink a canteen by mistake */
+      if (!have.length || (i > 0 && p[n.bar] > VG.HUNGRY)) continue;
+      const missing = 100 - p[n.bar];
+      let pick = have[0];
+      for (const it of have) if (it.stats[n.stat] <= missing + 4) pick = it;
+      const before = p[n.bar];
+      if (!VG.useItem(pick.id, p)) return false;
+      say(n.verb + ' ' + pick.name + ': +' + Math.round(p[n.bar] - before) + ' ' + n.word + '. ' + VG.needCount(p, n.stat) + ' left.', 'good');
+      return true;
+    }
+    say(needs[0].bar === 'food' ? 'Nothing to eat. ' + VG.foodAdvice(p) : 'Nothing to drink. ' + VG.waterAdvice(p), 'bad');
+    return false;
+  };
+
   /* Use a carried item. This changes the player - it eats, it heals, it
      equips - so it lives in the engine and not in the interface. The
      interface only draws the result. A tin of rations you cannot eat is a
@@ -413,30 +495,14 @@ window.VG = window.VG || {};
     if (it.cat === 'aid') {
       if (it.passive) return 'worn - it works while you carry it';
       const s = it.stats || {};
-      if (s.food > 0) return 'SPACE to eat';
-      if (s.thirst > 0) return 'SPACE to drink';
+      if (s.food > 0) return 'SPACE or G to eat';
+      if (s.thirst > 0) return 'SPACE or G to drink';
       if (s.heal > 0) return 'SPACE to heal';
       if (s.rad < 0) return 'SPACE to take';
       return 'SPACE to use';
     }
     if (it.cat === 'ammo') return 'goes into your ammo count';
     return '';
-  };
-
-  /* The first thing in your bar that is food. A hungry player needs to be
-     told what to press, not only where to walk. */
-  VG.carriedFood = function (p) {
-    p = p || VG.Player;
-    if (!p || !p.hotbar) return null;
-    for (let i = 0; i < p.hotbar.length; i++) {
-      const id = p.hotbar[i];
-      if (!id) continue;
-      const it = VG.item(id);
-      if (it && it.cat === 'aid' && !it.passive && it.stats && it.stats.food > 0) {
-        return { id: id, item: it, slot: i };
-      }
-    }
-    return null;
   };
 
   /* ---------- damage & hazards ---------- */
@@ -624,16 +690,7 @@ window.VG = window.VG || {};
        earlier - you feel it before it finishes you, and the survey dust
        filter is what makes the yard survivable rather than merely
        survivable for a while. */
-    const tx = Math.floor(p.x / VG.TILE), ty = Math.floor(p.y / VG.TILE);
-    const b = world.biomeAt(tx, ty);
-    const dYard = VG.dist(tx, ty, world.yard.x, world.yard.y);
-    let doseRate = 0;
-    if (b === VG.BIOME.indexOf(VG.BIOME.find((z) => z.key === 'refinery'))) doseRate = 1.9;
-    else if (b === VG.BIOME.indexOf(VG.BIOME.find((z) => z.key === 'salt'))) doseRate = 0.30;
-    else if (b === VG.BIOME.indexOf(VG.BIOME.find((z) => z.key === 'dune'))) doseRate = 0.16;
-    if (dYard < 46) doseRate += (46 - dYard) * 0.10;
-    if (VG.weather && VG.weather.haze) doseRate += 0.75;
-    if (p.inv['aid_filter'] > 0) doseRate *= 0.35;
+    const doseRate = VG.doseRateAt(world, p, p.x, p.y);
     p.dose = VG.clamp(p.dose + doseRate * dt - (p.dose > 0 ? VG.NEED_RATE.doseDecay * dt : 0), 0, 100);
     if (p.dose > 48) p.hp -= (p.dose - 48) * 0.09 * dt;
     if (p.dose > 76) p.hp -= (p.dose - 76) * 0.22 * dt;

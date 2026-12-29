@@ -47,6 +47,13 @@ window.VG = window.VG || {};
     gas: { item: 'aid_ration_tin', note: 'The fuel stop office had a drivers stash.' },
     clinic: { item: 'aid_survey_pack', note: 'The clinic kept patient packs.' }
   };
+  /* Is the food still in this crate? A crate that has been searched keeps
+     only what did not fit, so an emptied one is not a place to eat. */
+  VG.crateHasFood = function (c) {
+    if (!c || !c.food) return false;
+    if (c.loot) return c.loot.some((l) => { const it = VG.item(l.id); return !!(it && it.stats && it.stats.food > 0); });
+    return !c.opened;
+  };
   VG.FOOD_POI = FOOD_POI;
   VG.isFoodPoi = function (poi) { return !!(poi && FOOD_POI[poi.type]); };
   VG.foodNote = function (poi) { return (poi && FOOD_POI[poi.type]) ? FOOD_POI[poi.type].note : ''; };
@@ -132,6 +139,30 @@ window.VG = window.VG || {};
     { id: 'c_wpn_carbine', out: 'wpn_survey_carbine', qty: 1, need: { scrap_gear: 7, scrap_copper: 5, scrap_plastic: 2 }, station: 'bench' }
   ];
 
+  /* What your hands could make right now, for the coach and the strip under
+     the hotbar. Rounds first, then dressings, then water. When there is not
+     enough for any of them it still says what rounds cost, so a player knows
+     what the copper in a crate is for before they open the sheet. */
+  VG.HAND_WORDS = {
+    ammo_slug: ['round', 'rounds'], aid_field_dressing: ['dressing', 'dressings'], aid_canteen: ['canteen', 'canteens']
+  };
+  VG.handHint = function (p) {
+    const inv = (p && p.inv) || {};
+    let first = null, pick = null;
+    for (const out in VG.HAND_WORDS) {
+      const r = VG.craftRecipes.find((x) => x.out === out && x.station !== 'bench');
+      if (!r) continue;
+      if (!first) first = r;
+      let ok = true;
+      for (const k in r.need) if ((inv[k] || 0) < r.need[k]) ok = false;
+      if (ok) { pick = r; break; }
+    }
+    const r = pick || first;
+    if (!r) return null;
+    const cost = Object.keys(r.need).map((k) => r.need[k] + ' ' + VG.item(k).name.replace(/ Scrap$/, '').toLowerCase()).join(' and ');
+    return { can: !!pick, id: r.id, make: r.qty + ' ' + VG.HAND_WORDS[r.out][r.qty === 1 ? 0 : 1], cost: cost };
+  };
+
   /* What a thing does, in the fewest words. The workbench listed names and
      nothing else, so the player was asked to spend copper on a "Saline Stim"
      without being told it heals. */
@@ -159,6 +190,18 @@ window.VG = window.VG || {};
     if (s.rad < 0) out.push(s.rad + ' dose');
     if (s.armor > 0) out.push('armour ' + s.armor);
     return out.join(' · ');
+  };
+
+  VG.hasBench = function (poi) {
+    const tpl = poi && VG.INTERIOR_BY_KEY ? VG.INTERIOR_BY_KEY[poi.type] : null;
+    return !!(tpl && tpl.bench);
+  };
+  /* The kinds of building with a bench, in words. Read off the rooms, so it
+     is right if a room gains one. */
+  VG.benchKinds = function () {
+    const seen = [];
+    for (const k in (VG.INTERIOR_BY_KEY || {})) if (VG.INTERIOR_BY_KEY[k].bench) seen.push(VG.poiTypeName(k));
+    return seen.filter((n, i) => seen.indexOf(n) === i);
   };
 
   /* The nearest building with a bench in it, and which way it is. */
@@ -209,6 +252,7 @@ window.VG = window.VG || {};
     for (const k in r.need) if ((p.inv[k] || 0) < r.need[k]) return { ok: false, why: 'short' };
     for (const k in r.need) VG.invRemove(p, k, r.need[k]);
     VG.invAdd(p, r.out, r.qty);
+    if (VG.Help) VG.Help.mark('made');
     return { ok: true, out: r.out, qty: r.qty };
   };
 })(window.VG);

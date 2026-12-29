@@ -75,15 +75,21 @@ window.VG = window.VG || {};
      route as much as water does: a hungry player should be pointed at the
      diner, not left to wander the flats hoping to find a tin. */
   VG.closestFood = function (p, world) {
+    /* Only a building that still has food in it. This used to name the
+       nearest diner for ever, including the one you had just emptied. */
+    const room = VG.INT && VG.INT.active ? VG.INT.active : null;
+    const px = room && typeof p.wx === 'number' ? p.wx : p.x;
+    const py = room && typeof p.wy === 'number' ? p.wy : p.y;
     let best = null, bd = Infinity;
     for (const poi of world.pois) {
       if (!VG.isFoodPoi(poi)) continue;
-      const d = VG.dist(p.x, p.y, poi.x * VG.TILE, poi.y * VG.TILE);
+      if (!(poi.containers || []).some((i) => VG.crateHasFood(world.containers[i]))) continue;
+      const d = room && room.poi === poi ? 0 : VG.dist(px, py, poi.x * VG.TILE, poi.y * VG.TILE);
       if (d < bd) { bd = d; best = poi; }
     }
     if (!best) return null;
-    const dx = best.x * VG.TILE - p.x, dy = best.y * VG.TILE - p.y;
-    return { poi: best, dist: bd, dir: VG.compassDir(dx, dy), note: VG.foodNote(best) };
+    const dx = best.x * VG.TILE - px, dy = best.y * VG.TILE - py;
+    return { poi: best, dist: bd, here: !!(room && room.poi === best), dir: VG.compassDir(dx, dy), note: VG.foodNote(best) };
   };
 
   VG.findTarget = function (p, world) {
@@ -965,7 +971,11 @@ window.VG = window.VG || {};
       } else if (target && target.kind === 'door') {
         pr.style.display = 'block';
         pr.innerHTML = 'E — <b>go inside</b> <span class="muted">· ' + target.obj.name + '</span>' +
+          (VG.hasBench(target.obj) ? ' · <b>workbench inside</b>' : '') +
           (VG.postFactionOf && VG.postFactionOf(target.obj) ? postTag(target.obj, p) : '');
+      } else if (target && target.kind === 'bench') {
+        pr.style.display = 'block';
+        pr.innerHTML = 'E — <b>use the workbench</b> <span class="muted">· rounds, guns, filters, rations</span>';
       } else if (target && target.kind === 'container') {
         const c = target.obj;
         pr.style.display = 'block';
@@ -1009,6 +1019,7 @@ window.VG = window.VG || {};
         else if (t && t.kind === 'door') {
           if (VG.INT && VG.INT.enter(t.obj, VG.Player)) VG.autosave();
         }
+        else if (t && t.kind === 'bench') { if (!VG.paused) VG.showPanel('craft'); }
         else if (t && t.kind === 'exit') {
           if (VG.INT) VG.INT.exit(VG.Player);
         }
@@ -1034,6 +1045,7 @@ window.VG = window.VG || {};
       if (k === 'm') { VG.showPanel(VG.paused ? null : 'map'); }
       if (k === 'c') { VG.showPanel(VG.paused ? null : 'codex'); }
       if (k === 'k') { VG.showPanel(VG.paused ? null : 'craft'); }
+      if (k === 't') { VG.showPanel(VG.paused ? null : 'ask'); }
       if (k === 'b') { VG.showPanel(VG.paused ? null : 'contracts'); }
       if (k === 'h' || k === '?' || k === 'f1') { e.preventDefault(); VG.showPanel(VG.paused ? null : 'help'); }
       if (k === 'o') { VG.showPanel(VG.paused ? null : 'options'); }
@@ -1059,6 +1071,8 @@ window.VG = window.VG || {};
       if (k === 'x') VG.cycleSlot(VG.Player, 1);
       /* one key to patch up, whatever slot is selected */
       if (k === 'q' && !VG.paused) VG.quickHeal(VG.Player);
+      /* and one to eat or drink, the same way */
+      if (k === 'g' && !VG.paused) VG.quickEat(VG.Player);
       if (k === ' ' || k === 'enter') useSelected();
     });
     function useSelected() {
@@ -1166,7 +1180,7 @@ window.VG = window.VG || {};
       if (w0 && VG.isRangedWeapon(w0)) {
         VG.log(w0.name + ' in your hand, ' + (VG.Player.ammo[w0.ammo] || 0) +
           ' rounds. It reaches ' + w0.stats.range + 'm - further than anything on the flats can see you.', 'good');
-        VG.log('Wheel (or Z / X) changes what is in your hand. Q patches you up. K makes rounds and dressings.', 'good');
+        VG.log('Wheel (or Z / X) changes what is in your hand. Q patches you up. G eats or drinks. K makes rounds and dressings. Stuck? T asks the Office.', 'good');
       } else if (w0) {
         VG.log(w0.name + ' in your hand. It is swung, not fired - ' + w0.stats.range + 'm of reach.', 'good');
       }

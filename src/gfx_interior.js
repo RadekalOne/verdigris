@@ -242,18 +242,7 @@ window.VG.GFX = window.VG.GFX || {};
         ctx.fillRect(x + w - 16, y + 4, 11, 8);
         break;
       case 'bench':
-        /* a workbench: a stout top, a vice at one end, and a scatter of
-           parts on it. It has to look like the place you make things,
-           because the rule that ammo needs a bench only means something
-           if the player can see the bench. */
-        box(ctx, x, y, w, h, k.c, k.t);
-        ctx.fillStyle = 'rgba(232,214,170,.20)';
-        ctx.fillRect(x + 3, y + 3, w - 6, 2);
-        ctx.fillStyle = 'rgba(38,36,30,.55)';
-        ctx.fillRect(x + w - 15, y + 5, 10, 8);
-        ctx.fillStyle = 'rgba(30,28,23,.42)';
-        ctx.fillRect(x + 8, y + 8, 5, 3);
-        ctx.fillRect(x + 18, y + 9, 4, 3);
+        GFX.paintBench(ctx, x, y, w, h);
         break;
       case 'table':
         box(ctx, x, y, w, h, k.c, k.t);
@@ -689,7 +678,7 @@ window.VG.GFX = window.VG.GFX || {};
            it since: a thing you can search has to be a thing you can see */
         if (!c || (VG.crateSearchable ? !VG.crateSearchable(c, p) : c.opened)) continue;
         GFX.paintContainerAt(ctx, c, c.ix, c.iy);
-        if (c.food && p && p.food <= 55) foodMarks.push(c);
+        if (p && p.food <= 55 && VG.crateHasFood && VG.crateHasFood(c)) foodMarks.push(c);
       }
     }
 
@@ -769,6 +758,9 @@ window.VG.GFX = window.VG.GFX || {};
       paintFoodMark(ctx, foodMarks[i].ix, foodMarks[i].iy, mt);
     }
 
+    var benchR = VG.INT && VG.INT.benchRect ? VG.INT.benchRect(tpl) : null;
+    if (benchR) paintBenchSign(ctx, benchR, !!(VG.benchAt && VG.benchAt(p, world)), (state && state.anim) || 0);
+
     /* The figure is drawn after the light, not before it. The veil and the
        torch glow used to land on the player as well as on the room, and a
        coat washed with the same amber as the floor is a smudge, not a
@@ -805,6 +797,56 @@ window.VG.GFX = window.VG.GFX || {};
     ctx.restore();
   }
 
+  /* The workbench. It was a brown table with a dark square on it, in a room
+     full of brown tables, and Rad played through rooms that had one without
+     knowing it. Pale timber, a steel vice, a hammer and a row of brass: the
+     only thing in the flats that looks like this. The workbench sheet draws
+     the same picture, so what it shows is what you will see. */
+  GFX.paintBench = function (ctx, x, y, w, h) {
+    var i;
+    box(ctx, x, y, w, h, '#a8814c', '#c59a5e');
+    line(ctx, x + 2, y + h * 0.55, x + w - 2, y + h * 0.55, 'rgba(60,40,18,.45)');
+    ctx.strokeStyle = 'rgba(240,182,74,.85)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    /* the vice */
+    ctx.fillStyle = '#3d474b';
+    ctx.fillRect(x + w - 17, y + 4, 12, 11);
+    ctx.fillStyle = '#93a3a8';
+    ctx.fillRect(x + w - 17, y + 4, 4, 11);
+    ctx.fillRect(x + w - 9, y + 4, 4, 11);
+    ctx.fillRect(x + w - 12, y + 15, 2, 6);
+    /* the hammer */
+    ctx.fillStyle = '#5b3a1c';
+    ctx.fillRect(x + 8, y + 9, 16, 3);
+    ctx.fillStyle = '#b9c4c6';
+    ctx.fillRect(x + 5, y + 5, 5, 11);
+    /* rounds, standing in a row */
+    ctx.fillStyle = '#f0c25a';
+    for (i = 0; i < 4; i++) ctx.fillRect(x + 27 + i * 3, y + 6, 2, 6);
+  };
+
+  /* the sign over it, seen from anywhere in the room */
+  function paintBenchSign(ctx, r, near, t) {
+    /* a crate within reach takes E first; K opens the bench either way */
+    var tg = VG.state && VG.state.target;
+    var text = near ? 'WORKBENCH - PRESS ' + (tg && tg.kind === 'bench' ? 'E' : 'K') : 'WORKBENCH';
+    var cx = r.x + r.w / 2, y = r.y - 12;
+    ctx.save();
+    ctx.font = '600 9px ui-monospace, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var tw = ctx.measureText(text).width || text.length * 5.4;
+    ctx.fillStyle = 'rgba(14,13,10,.88)';
+    ctx.fillRect(cx - tw / 2 - 5, y - 7, tw + 10, 14);
+    ctx.strokeStyle = 'rgba(240,182,74,' + (near ? 0.65 + 0.3 * Math.sin(t * 4) : 0.5).toFixed(3) + ')';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - tw / 2 - 4.5, y - 6.5, tw + 9, 13);
+    ctx.fillStyle = '#f0b64a';
+    ctx.fillText(text, cx, y + 0.5);
+    ctx.restore();
+  }
+
   /* '#rrggbb' plus an alpha -> rgba() */
   function hexA(hex, a) {
     var h = String(hex).replace('#', '');
@@ -837,6 +879,18 @@ window.VG.GFX = window.VG.GFX || {};
       pd = p ? VG.dist(p.x, p.y, d.x, d.y) : 9999;
       near = pd < VG.INT.DOOR_REACH + 22;
       a = near ? 0.85 : 0.34;
+      /* a hammer on a board beside the door: there is a workbench in here */
+      if (VG.hasBench && VG.hasBench(poi)) {
+        ctx.fillStyle = 'rgba(14,13,10,.85)';
+        ctx.fillRect(sx + 24, sy - 20, 18, 18);
+        ctx.strokeStyle = 'rgba(240,182,74,.8)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + 24.5, sy - 19.5, 17, 17);
+        ctx.fillStyle = '#c59a5e';
+        ctx.fillRect(sx + 32, sy - 13, 3, 9);
+        ctx.fillStyle = '#d8dfe0';
+        ctx.fillRect(sx + 28, sy - 17, 11, 4);
+      }
 
       /* a threshold mat on the ground */
       ctx.fillStyle = 'rgba(20,18,14,.40)';
