@@ -260,6 +260,22 @@ window.VG = window.VG || {};
       }
     },
     {
+      id: 'pack', q: 'My pack is full. What can I do?',
+      a: function (p, w) {
+        const junk = VG.breakable(p), nx = VG.nextPack(p);
+        const top = VG.packList(p, 'all', 'load').filter((i) => VG.spare(p, i.id) > 0)[0];
+        let t = 'You carry ' + Math.round(VG.invWeight(p)) + ' of ' + VG.carryCap(p) + '. Press TAB. ';
+        if (junk.length) t += 'BREAK DOWN HEAVY MATERIALS turns what nothing is made from into scrap, and weighs less. ';
+        if (top) t += 'The most weight you could shed is ' + top.name + ', ' + Math.round((top.w || 1) * VG.spare(p, top.id)) + '. ';
+        if (!nx) return { t: t + 'You already wear the biggest pack there is.' };
+        const short = Object.keys(nx.need).filter((k) => (p.inv[k] || 0) < nx.need[k]).map((k) => (nx.need[k] - (p.inv[k] || 0)) + ' more ' + VG.item(k).name.replace(/ Scrap$/, '').toLowerCase());
+        t += 'You can also make a bigger pack (K): ' + VG.item(nx.out).name + ' adds ' + VG.PACKS[nx.pack - 1].carry + '. ' +
+          (short.length ? 'You need ' + list(short) + '.' : 'You have what it takes.');
+        const away = !short.length && nx.station === 'bench' && !VG.benchAt(p, w);
+        return { t: t + (away ? ' It is made at a workbench.' : ''), go: away && VG.nearestBench(p, w) ? 'bench' : '' };
+      }
+    },
+    {
       id: 'bench', q: 'Where is a workbench?',
       a: function (p, w) {
         if (VG.benchAt(p, w)) return { t: 'You are standing at one. Press K.' };

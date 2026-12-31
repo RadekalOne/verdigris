@@ -67,7 +67,7 @@ const ok = (cond, msg) => { if (!cond) { console.log('  FAIL ' + msg); fail++; }
 
 console.log('== loading modules ==');
 ['src/core.js', 'src/items.js', 'src/factions.js', 'src/cases.js', 'src/cases_b.js',
-  'src/world.js', 'src/case_questions.js', 'src/caseflow.js', 'src/interiors.js', 'src/loot.js', 'src/player.js',
+  'src/world.js', 'src/case_questions.js', 'src/caseflow.js', 'src/interiors.js', 'src/loot.js', 'src/player.js', 'src/pack.js',
   'src/fx.js', 'src/ui.js', 'src/help.js', 'src/save.js', 'src/main.js'].forEach((f) => {
     if (!load(f)) fail++;
   });

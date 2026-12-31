@@ -238,7 +238,7 @@ window.VG = window.VG || {};
 
     if (res.left.length || c.surprise) {
       c.partial = true;
-      VG.log('Your pack is full. ' + (res.left.length ? 'The rest is still in the crate.' : 'Something else is in there.'), 'bad');
+      VG.log('Your pack is full. ' + (res.left.length ? 'The rest is still in the crate.' : 'Something else is in there.') + ' Press TAB to make room.', 'bad');
     } else {
       c.opened = true;
     }
@@ -478,7 +478,9 @@ window.VG = window.VG || {};
       }
     }
     if (VG.Audio) { if (dry) { if (VG.Audio.click) VG.Audio.click(); } else VG.Audio.shot(); }
-    if (ranged && w && w.ammo) p.ammo[w.ammo]--;
+    /* out of the pack as well as off the counter. Only the counter used to
+       go down, so every round ever fired was still being carried. */
+    if (ranged && w && w.ammo) VG.invRemove(p, w.ammo, 1);
     VG.state.fireCd = dry ? VG.DRY.cd : VG.attackCooldown(p);
     /* The round goes where the reticle is. There is no spread; the one
        thing done for the player is the lead on something that is moving
@@ -766,7 +768,7 @@ window.VG = window.VG || {};
       if (VG.FX) VG.FX.loot(l.id, l.qty);
     }
     if (parts.length) VG.log('You take from it: ' + parts.join(', '), 'good');
-    if (res.left.length) VG.log('Your pack will not hold the rest.', 'bad');
+    if (res.left.length) VG.log('Your pack will not hold the rest. Press TAB to make room.', 'bad');
   };
 
   /* What going down costs: a third of each kind of raw scrap in the pack.

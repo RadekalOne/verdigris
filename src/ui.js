@@ -5,7 +5,7 @@ window.VG = window.VG || {};
 
   let qState = {};               // deductionId -> { answer, evidence: [] }
   let qCur = null;               // the question the player is working on
-  let invTab = 'gear';
+  let invTab = 'all';
   let jrTab = 'cases';
   let openCase = null;
   let openPanel = null;
@@ -521,41 +521,47 @@ window.VG = window.VG || {};
   };
 
   /* ================= inventory ================= */
-  /* Put something down. The pack has a limit, and a limit the player cannot
-     act on is just a wall. */
-  VG.dropItem = function (id) {
-    const p = VG.Player;
-    if (!p) return;
-    const n = VG.invDrop(p, id, 1);
-    if (n <= 0) return;
-    const it = VG.item(id);
-    VG.log('Put down: ' + (it ? it.name : id), '');
-    if (VG.Audio) VG.Audio.pickup();
-    VG.renderInv();
-  };
-
+  /* The Field Kit. What the buttons do is in pack.js; this draws it. */
   VG.renderInv = function () {
     const p = VG.Player, body = $('#inv-body');
     if (!body) return;
+    const w = VG.invWeight(p), cap = VG.carryCap(p);
     const car = $('#inv-car');
     if (car) {
-      const w = VG.invWeight(p);
-      car.textContent = w + ' / ' + VG.carryCap(p) + ' load';
-      car.style.color = w > VG.carryCap(p) ? '#c9533f' : '';
+      car.textContent = Math.round(w) + ' / ' + cap + ' load';
+      car.style.color = w > cap ? '#c9533f' : '';
     }
-    const cats = { gear: ['weapon', 'armor', 'misc', 'key', 'ammo'], mat: ['mat'], aid: ['aid'], intel: ['intel'] };
-    const list = cats[invTab] || [];
-    const entries = Object.keys(p.inv).filter((id) => {
-      const it = VG.item(id);
-      return it && list.indexOf(it.cat) >= 0;
-    }).sort((a, b) => {
-      const A = VG.item(a), B = VG.item(b);
-      return (B.rarity - A.rarity) || A.name.localeCompare(B.name);
+    $$('#inv .tab').forEach((e) => {
+      const t = e.getAttribute('data-t');
+      e.textContent = { all: 'All', gear: 'Gear', mat: 'Materials', aid: 'Aids', intel: 'Intel' }[t] + ' ' + VG.tabLoad(p, t);
     });
-    if (!entries.length) { body.innerHTML = '<p class="muted">Nothing here.</p>'; return; }
-    let h = '<div class="grid">';
-    for (const id of entries) {
-      const it = VG.item(id), n = p.inv[id];
+
+    const btn = (attr, text, prim) => '<span class="btn' + (prim ? ' prim' : '') + '" ' + attr + '>' + text + '</span>';
+    const pct = Math.min(100, w / cap * 100);
+    let h = '<div class="packbar"><div class="bar"><i style="width:' + pct.toFixed(1) + '%' +
+      (pct >= 95 ? ';background:var(--rust)' : pct >= 75 ? ';background:var(--amber)' : '') + '"></i></div>';
+    h += 'Sort: ' + Object.keys(VG.PACK_SORTS).map((k) => btn('data-sort="' + k + '"', VG.PACK_SORTS[k].label, k === VG.packSort)).join('');
+    if (VG.breakable(p).length) h += btn('data-breakall="1" style="margin-left:14px"', 'Break down heavy materials');
+    const nx = VG.nextPack(p);
+    if (nx) {
+      const need = Object.keys(nx.need).map((k) => {
+        const have = p.inv[k] || 0;
+        return '<span style="color:var(--' + (have < nx.need[k] ? 'rust' : 'green') + ')">' + VG.item(k).name.replace(/ Scrap$/, '').toLowerCase() + ' ' + have + '/' + nx.need[k] + '</span>';
+      }).join(', ');
+      const can = VG.canCraft(p, nx) && Object.keys(nx.need).every((k) => (p.inv[k] || 0) >= nx.need[k]);
+      h += '<div class="row">Bigger pack: ' + VG.htmlEscape(VG.item(nx.out).name) + ', +' + VG.PACKS[nx.pack - 1].carry + ' load. Needs ' + need +
+        (nx.station === 'bench' ? ', at a workbench' : ', made anywhere') + '. ' +
+        (can ? btn('data-pack="' + nx.id + '"', 'Make it', true) : btn('data-sheet="1"', 'Making things (K)')) + '</div>';
+    }
+    const undo = VG.packUndoText(p);
+    if (undo) h += '<div class="row" style="color:var(--ink)">' + VG.htmlEscape(undo) + '. ' + btn('data-undo="1"', 'Take it back', true) + '</div>';
+    h += '</div>';
+
+    const entries = VG.packList(p, invTab);
+    if (!entries.length) h += '<p class="muted">Nothing here.</p>';
+    h += '<div class="grid">';
+    for (const it of entries) {
+      const id = it.id, n = p.inv[id];
       const mods = (it.mods || []).map((m) => '<span class="tag">' + m + '</span>').join('');
       const passive = it.passive ? '<span class="tag on">passive</span>' : '';
       /* Every row says what clicking it will do. A list of names with no
@@ -572,25 +578,42 @@ window.VG = window.VG || {};
          the gun is worth carrying. */
       const verb = hint
         ? '<span class="do">' + VG.htmlEscape(hint) + '</span>' : '';
+      const each = it.w || 1, spare = VG.spare(p, id), sal = VG.salvageWords(id);
+      let acts = '';
+      if (spare > 0) {
+        acts = btn('data-drop="' + id + '"', 'Put down' + (spare > 1 ? ' 1' : '')) +
+          (spare > 1 ? btn('data-drop="' + id + '" data-all="1"', 'Put down ' + (spare < n ? spare : 'all')) : '');
+        if (sal) acts += btn('data-break="' + id + '"', 'Break down: ' + sal) +
+          (spare > 1 ? btn('data-break="' + id + '" data-all="1"', 'Break ' + (spare < n ? spare : 'all')) : '');
+      }
       h += '<div class="listitem" data-use="' + id + '"><div class="n rar' + it.rarity + '">' +
         VG.htmlEscape(it.glyph) + '  ' + VG.htmlEscape(it.name) + ' <span class="muted">x' + n + '</span></div>' +
         '<div class="d">' + VG.htmlEscape(it.desc) + '</div>' +
-        '<div class="meta">' + it.cat + ' · ' + (it.w || 1) + ' load' +
-        (verb ? ' · ' + verb : '') + mods + passive + act +
-        ' · <span class="do" data-drop="' + id + '">put down</span></div></div>';
+        '<div class="meta">' + it.cat + ' · ' + Math.round(each * n * 10) / 10 + ' load' + (n > 1 ? ' (' + each + ' each)' : '') +
+        (verb ? ' · ' + verb : '') + mods + passive + act + '</div>' +
+        (acts ? '<div class="acts">' + acts + '</div>' : '') + '</div>';
     }
     h += '</div>';
     body.innerHTML = h;
-    body.querySelectorAll('[data-use]').forEach((e) => {
-      e.onclick = () => VG.useItem(e.getAttribute('data-use'));
-    });
-    /* A pack you cannot empty is not a limit, it is a wall. */
-    body.querySelectorAll('[data-drop]').forEach((e) => {
+
+    const on = (attr, fn) => body.querySelectorAll('[' + attr + ']').forEach((e) => {
       e.onclick = (ev) => {
         if (ev && ev.stopPropagation) ev.stopPropagation();
-        VG.dropItem(e.getAttribute('data-drop'));
+        fn(e.getAttribute(attr), !!e.getAttribute('data-all'));
       };
     });
+    const did = (done) => {
+      if (done && VG.Audio) VG.Audio.pickup();
+      VG.renderInv();
+    };
+    on('data-use', (id) => VG.useItem(id));
+    on('data-sort', (k) => { VG.setPackSort(k); VG.renderInv(); });
+    on('data-drop', (id, all) => did(VG.packDrop(p, id, all)));
+    on('data-break', (id, all) => did(VG.packBreak(p, id, all)));
+    on('data-breakall', () => did(VG.packBreakAll(p)));
+    on('data-undo', () => did(VG.packUndo(p)));
+    on('data-sheet', () => VG.showPanel('craft'));
+    on('data-pack', (id) => { VG.makeIt(p, id); VG.renderInv(); });
   };
 
   /* VG.useItem moved to player.js. It changes the player - it eats, it
@@ -1084,6 +1107,26 @@ window.VG = window.VG || {};
   };
 
   /* ================= crafting ================= */
+  /* make a recipe and say what happened, from either sheet */
+  VG.makeIt = function (p, id) {
+    const r = VG.craftRecipes.find((x) => x.id === id);
+    if (!r) return;
+    const res = VG.craft(p, r);
+    if (!res.ok) {
+      VG.log({
+        bench: 'That needs a bench. The sheet says where the nearest one is.',
+        made: 'You are already wearing that.',
+        locked: 'That is built onto the pack before it. Make that one first.'
+      }[res.why] || 'Not enough materials.', 'bad');
+      return;
+    }
+    const made = VG.item(r.out);
+    if (r.pack) VG.log('Made ' + made.name + '. You can carry ' + VG.carryCap(p) + ' now.', 'good');
+    else VG.log('Made ' + (made ? made.name : r.out) + ' x' + r.qty + '.' +
+      (made && made.cat === 'ammo' ? ' You have ' + (p.ammo[r.out] || 0) + '.' : ''), 'good');
+    if (VG.FX) VG.FX.loot(r.out, r.qty);
+  };
+
   VG.renderCraft = function () {
     const p = VG.Player, body = $('#craft-body');
     if (!body) return;
@@ -1112,7 +1155,8 @@ window.VG = window.VG || {};
           VG.htmlEscape(VG.item(k) ? VG.item(k).name : k) + ' ' + have + '/' + need[k] + '</span>');
       }
       const here = VG.canCraft(p, r);
-      const can = ok && here;
+      const ps = r.pack ? VG.packState(p, r) : 'next';
+      const can = ok && here && ps === 'next';
       const out = VG.item(r.out);
       const eff = VG.itemEffect ? VG.itemEffect(out, p) : '';
       return {
@@ -1121,19 +1165,20 @@ window.VG = window.VG || {};
           (eff ? ' <span class="muted" style="font-weight:400">— ' + VG.htmlEscape(eff) + '</span>' : '') + '</div>' +
           '<div class="d">needs ' + parts.join(' · ') + '</div>' +
           '<div class="meta" style="margin-top:5px"><span class="btn' + (can ? ' prim' : ' dis') + '" data-craft="' + r.id + '">' +
-          (can ? 'MAKE IT' : (!here ? 'NEEDS A BENCH' : 'NOT ENOUGH')) + '</span></div></div>'
+          (can ? 'MAKE IT' : ps === 'made' ? 'WEARING IT' : ps === 'locked' ? 'MAKE THE ONE ABOVE FIRST' : (!here ? 'NEEDS A BENCH' : 'NOT ENOUGH')) + '</span></div></div>'
       };
     };
-    const section = (title, note, list) => {
+    const section = (title, note, list, inOrder) => {
       const rows = list.map(row);
       /* what you can make now goes to the top */
-      rows.sort((a, b) => (b.can ? 1 : 0) - (a.can ? 1 : 0));
+      if (!inOrder) rows.sort((a, b) => (b.can ? 1 : 0) - (a.can ? 1 : 0));
       return '<h3 style="color:var(--amber);font-size:11px;letter-spacing:.14em;margin:10px 0 3px">' + title + '</h3>' +
         '<p class="muted" style="font-size:10px;line-height:1.6;margin:0 0 7px">' + note + '</p>' +
         rows.map((x) => x.html).join('');
     };
-    const hand = VG.craftRecipes.filter((r) => r.station !== 'bench');
-    const benchR = VG.craftRecipes.filter((r) => r.station === 'bench');
+    const packs = VG.craftRecipes.filter((r) => r.pack);
+    const hand = VG.craftRecipes.filter((r) => r.station !== 'bench' && !r.pack);
+    const benchR = VG.craftRecipes.filter((r) => r.station === 'bench' && !r.pack);
     let benchNote;
     if (bench) benchNote = 'You are at the ' + VG.htmlEscape(bench.name) + '. Everything below can be made here.';
     else {
@@ -1147,6 +1192,7 @@ window.VG = window.VG || {};
     let h = '<p class="muted" style="font-size:10px;line-height:1.6;margin:0 0 4px">Scrap comes from crates and from what you put down. ' +
       'Green is what you have enough of; red is what you are short of.</p>';
     h += section('BY HAND — ANYWHERE', 'Made where you stand, from what is in your pack.', hand);
+    h += section('A BIGGER PACK', 'You carry ' + VG.carryCap(p) + '. Each of these is worn for good and adds to it. The first is made anywhere; the other two need a workbench.', packs, true);
     h += section('AT A WORKBENCH', benchNote, benchR);
     body.innerHTML = h;
     /* the same drawing the room uses */
@@ -1167,17 +1213,7 @@ window.VG = window.VG || {};
     });
     body.querySelectorAll('[data-craft]').forEach((e) => {
       e.onclick = () => {
-        const r = VG.craftRecipes.find((x) => x.id === e.getAttribute('data-craft'));
-        if (!r) return;
-        const res = VG.craft(p, r);
-        if (!res.ok) {
-          VG.log(res.why === 'bench' ? 'That needs a bench. The sheet says where the nearest one is.' : 'Not enough materials.', 'bad');
-          return;
-        }
-        const made = VG.item(r.out);
-        VG.log('Made ' + (made ? made.name : r.out) + ' x' + r.qty + '.' +
-          (made && made.cat === 'ammo' ? ' You have ' + (p.ammo[r.out] || 0) + '.' : ''), 'good');
-        if (VG.FX) VG.FX.loot(r.out, r.qty);
+        VG.makeIt(p, e.getAttribute('data-craft'));
         VG.renderCraft();
       };
     });
