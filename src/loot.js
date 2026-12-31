@@ -27,7 +27,9 @@ window.VG = window.VG || {};
   };
 
   /* story rewards never drop from random containers — they are case payouts */
-  const STORY_ONLY = { case_torque_reward: 1, case_choir_reward: 1, ledger_token: 1 };
+  const STORY_ONLY = { case_torque_reward: 1, case_choir_reward: 1, ledger_token: 1,
+    /* worn, and only ever made: see VG.PACKS */
+    pack_straps: 1, pack_frame: 1, pack_rig: 1 };
   const isStory = (it) => !!STORY_ONLY[it.id];
 
   /* Where provisions are kept.
@@ -136,8 +138,21 @@ window.VG = window.VG || {};
        ones: the good guns are still found, not made. */
     { id: 'c_wpn_sling', out: 'wpn_rivet_sling', qty: 1, need: { scrap_gear: 3, scrap_cloth: 2 }, station: 'bench' },
     { id: 'c_wpn_sawn', out: 'wpn_sawn_off', qty: 1, need: { scrap_gear: 5, scrap_copper: 4 }, station: 'bench' },
-    { id: 'c_wpn_carbine', out: 'wpn_survey_carbine', qty: 1, need: { scrap_gear: 7, scrap_copper: 5, scrap_plastic: 2 }, station: 'bench' }
+    { id: 'c_wpn_carbine', out: 'wpn_survey_carbine', qty: 1, need: { scrap_gear: 7, scrap_copper: 5, scrap_plastic: 2 }, station: 'bench' },
+    /* A bigger pack. The first is made by hand, because the player who needs
+       it is standing over a crate that will not fit. Each builds on the one
+       before, so they are made in order and once each. */
+    { id: 'c_pack_straps', out: 'pack_straps', qty: 1, pack: 1, need: { scrap_cloth: 4, scrap_plastic: 2 }, station: 'field' },
+    { id: 'c_pack_frame', out: 'pack_frame', qty: 1, pack: 2, need: { scrap_cloth: 6, scrap_gear: 5, scrap_copper: 3 }, station: 'bench' },
+    { id: 'c_pack_rig', out: 'pack_rig', qty: 1, pack: 3, need: { scrap_cloth: 8, scrap_gear: 8, scrap_copper: 6, scrap_plastic: 3 }, station: 'bench' }
   ];
+
+  /* made already, waiting for the one before it, or the next to make */
+  VG.packState = function (p, r) {
+    const have = (p && p.pack) || 0;
+    return r.pack <= have ? 'made' : r.pack === have + 1 ? 'next' : 'locked';
+  };
+  VG.nextPack = function (p) { return VG.craftRecipes.find((r) => r.pack && VG.packState(p, r) === 'next') || null; };
 
   /* What your hands could make right now, for the coach and the strip under
      the hotbar. Rounds first, then dressings, then water. When there is not
@@ -183,6 +198,8 @@ window.VG = window.VG || {};
       const show = (mine.length ? mine : guns).slice(0, 3).map((w) => w.name);
       return 'rounds for ' + show.join(', ') + (mine.length ? '' : ' (you carry none of these)');
     }
+    const pk = (VG.PACKS || []).find((x) => x.item === it.id);
+    if (pk) return 'you carry ' + pk.carry + ' more, for good';
     if (it.passive) return it.passiveNote || 'works while you carry it';
     if (s.heal > 0) out.push('+' + s.heal + ' health');
     if (s.food > 0) out.push('+' + s.food + ' food');
@@ -248,10 +265,12 @@ window.VG = window.VG || {};
      handler that used to do it - the workbench sheet only draws the result. */
   VG.craft = function (p, r) {
     if (!p || !r) return { ok: false, why: 'none' };
+    if (r.pack && VG.packState(p, r) !== 'next') return { ok: false, why: VG.packState(p, r) };
     if (!VG.canCraft(p, r)) return { ok: false, why: 'bench' };
     for (const k in r.need) if ((p.inv[k] || 0) < r.need[k]) return { ok: false, why: 'short' };
     for (const k in r.need) VG.invRemove(p, k, r.need[k]);
-    VG.invAdd(p, r.out, r.qty);
+    if (r.pack) p.pack = r.pack;
+    else VG.invAdd(p, r.out, r.qty);
     if (VG.Help) VG.Help.mark('made');
     return { ok: true, out: r.out, qty: r.qty };
   };

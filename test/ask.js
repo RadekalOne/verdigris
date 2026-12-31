@@ -22,7 +22,7 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 let fail = 0;
 const ok = (c, msg) => { if (!c) { console.log('  FAIL ' + msg); fail++; } else console.log('  ok   ' + msg); };
-['core', 'items', 'factions', 'cases', 'cases_b', 'world', 'case_questions', 'caseflow', 'interiors', 'loot', 'player',
+['core', 'items', 'factions', 'cases', 'cases_b', 'world', 'case_questions', 'caseflow', 'interiors', 'loot', 'player', 'pack',
   'fx', 'dyn_content', 'dynamic', 'ui', 'help', 'ask', 'save', 'main'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/' + f + '.js'), 'utf8'), sandbox, { filename: f });
 });

@@ -197,8 +197,21 @@ window.VG = window.VG || {};
   VG.gradeName = function (lv) {
     return VG.GRADE_NAMES[Math.min(VG.GRADE_NAMES.length, Math.max(1, lv)) - 1];
   };
+  /* The bigger packs, in the order they are made. p.pack is how many of them
+     you have. They are worn and not carried, so they weigh nothing and
+     cannot be put down. */
+  VG.PACKS = [
+    { item: 'pack_straps', carry: 30 },
+    { item: 'pack_frame', carry: 40 },
+    { item: 'pack_rig', carry: 50 }
+  ];
+  VG.packBonus = function (p) {
+    let n = 0;
+    for (let i = 0; i < Math.min(VG.PACKS.length, (p && p.pack) || 0); i++) n += VG.PACKS[i].carry;
+    return n;
+  };
   VG.carryCap = function (p) {
-    return VG.CARRY + (Math.max(1, (p && p.level) || 1) - 1) * VG.GRADE.carry;
+    return VG.CARRY + (Math.max(1, (p && p.level) || 1) - 1) * VG.GRADE.carry + VG.packBonus(p);
   };
   /* what a grade is worth, applied from the level so a loaded survey and a
      live one can never disagree */

@@ -54,7 +54,7 @@ window.VG = window.VG || {};
         rep: p.rep, knownFacts: p.knownFacts, readClues: p.readClues, solvedSolutions: p.solvedSolutions,
         foundClues: p.foundClues, rejectedTheories: p.rejectedTheories, doneContracts: p.doneContracts,
         xp: p.xp, level: p.level, killed: p.killed, containersOpened: p.containersOpened,
-        charted: p.charted || 0, downs: p.downs || 0
+        charted: p.charted || 0, downs: p.downs || 0, pack: p.pack || 0
       },
       opened: w.containers.filter((c) => c.opened).map((c) => c.id),
       /* A crate that was searched but not emptied - the pack was full - has
@@ -109,13 +109,19 @@ window.VG = window.VG || {};
       VG.genWorld(d.seed);
       const p = VG.newPlayer(VG.World);
       const s = d.player || {};
-      for (const k of ['x', 'y', 'hp', 'stam', 'food', 'water', 'dose', 'xp', 'level', 'killed', 'containersOpened', 'charted', 'downs']) {
+      for (const k of ['x', 'y', 'hp', 'stam', 'food', 'water', 'dose', 'xp', 'level', 'killed', 'containersOpened', 'charted', 'downs', 'pack']) {
         if (s[k] !== undefined) p[k] = s[k];
       }
       /* the grade is worked out from the experience, never trusted from the
          file: an older save counted levels a different way */
       if (VG.applyGrade) { VG.applyGrade(p); p.hp = Math.min(p.hp, p.maxhp); }
       p.inv = sanitizeMap(s.inv); p.ammo = sanitizeMap(s.ammo, 'ammo');
+      /* saves from before fired rounds left the pack still carry the weight
+         of every one of them: the counter is what is really there */
+      for (const k in (s.ammo || {})) {
+        const id = resolveItem(k);
+        if (p.ammo[id] > 0) p.inv[id] = p.ammo[id]; else delete p.inv[id];
+      }
       p.hotbar = (s.hotbar || p.hotbar).map(sanitizeSlot);
       p.sel = s.sel || 0; p.weapon = sanitizeSlot(s.weapon); p.armor = sanitizeSlot(s.armor);
       p.rep = s.rep || p.rep; p.knownFacts = s.knownFacts || {};

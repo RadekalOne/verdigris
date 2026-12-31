@@ -224,7 +224,7 @@ health bar. It is not the game.
 | **How fast they come** | On Fair a rusted moves at 108, a warden at 118 and a drover at 140. You walk at 132 and sprint at about 214, so you can back away from the first two while you shoot, and a drover has to be shot or sprinted from. Harsh is 138, 152 and 170; Gentle is 92, 102 and 118. |
 | **The lunge** | Close in, and one stops. The lane it will travel down is drawn on the ground along the direction it was facing when it stopped, and the lane is exactly where it will go. Step out of it and it misses. It cannot lunge again for a few seconds, so a missed lunge is a free window to shoot. |
 | **They leave what they were made of** | A rusted that goes down leaves two to eight units of scrap — copper, cloth, ceramic or gear — and about three and a half on average. A drover leaves about the same, with glass in the pile. A warden leaves about seven, and a few rounds. Copper carries the economy: eight copper is about six kills. The contracts ask for exactly this scrap, and the crates used to be the only place any of it came from. |
-| **Your pack has a limit** | 140 weight. What does not fit in a crate **stays in the crate** — nothing is lost to a full pack, it is only late — and you can put something down from the Field Kit to make room. |
+| **Your pack has a limit** | 140 weight to start with. What does not fit in a crate **stays in the crate** — nothing is lost to a full pack, it is only late — and the Field Kit (`Tab`) makes room: sort by weight, put down one or all, or break beams, drums, spare guns and coats down into scrap. The last thing you did there can be taken back. Three bigger packs are made from scrap: **Cargo Straps** (+30, by hand), **Pack Frame** (+40, bench), **Surveyor Rig** (+50, bench). |
 | **Ammunition is better made at a bench** | Six revolver rounds can be made by hand from two copper. A bench makes fourteen from two copper and a gear, and every other kind of round. A bench recipe needs a bench, and a bench is a thing in a room: the depot press, the market stall, the substation bench, the fuel stop bench. Fieldcraft — a bandage, a tin of water — needs nothing but your hands. |
 | **The evidence is watched** | The buildings a file points you at are not empty. Something is standing in front of them, and it holds its ground rather than wandering off across the flats. |
 | **The dark helps them** | The Rusted see you at 240 metres by day and 300 after dark. Most guns no longer reach that far at night, so the dark is for working, not for standing still. |
@@ -351,7 +351,7 @@ The site itself is verified to run from `file://` as well, with a clean console.
 | `G` | eat or drink from your pack, whichever you need more |
 | `T` | ask the Office: what to do now, where to go, how a thing works |
 | `K` | make things: rounds and dressings by hand anywhere, guns and more at a workbench |
-| `Tab` | inventory |
+| `Tab` | inventory - sort it, put things down, break things down for scrap |
 | `J` | journal — cases, evidence, deductions, reading |
 | `M` | map |
 | `C` | codex — factions and contracts |
@@ -474,6 +474,7 @@ src/gfx_interior.js interiors: floors, walls, furniture, room light, and the doo
 src/ui.js         HUD, inventory, journal, map, codex, crafting, contracts, options
 src/save.js       localStorage persistence
 src/audio.js      Web Audio engine — four mix buses, ambience, sound effects
+src/pack.js       managing the pack: sorting, putting down, breaking down, taking it back
 src/ask.js        ask the Office: answers worked out from the survey as it stands, and showing the way
 src/help.js       field manual, controls reference, survival table, coach
 src/main.js       input, game loop, interaction, enemy AI, conclusions
@@ -497,6 +498,7 @@ node test/cases.js
 node test/feel.js
 node test/play.js
 node test/music.js
+node test/pack.js
 node test/ask.js
 node test/threat.js
 ```

@@ -263,6 +263,13 @@
   .listitem .n{color:var(--ink);font-size:12px}
   .listitem .d{color:var(--dim);font-size:10px;margin-top:2px}
   .listitem .do{color:var(--amber);font-weight:600}
+  #inv{height:560px;max-height:88vh}
+  #inv .acts{margin-top:6px}
+  #inv .acts .btn,.packbar .btn{padding:2px 7px;font-size:10px;letter-spacing:.04em;margin:0 4px 3px 0}
+  .packbar{border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:10px;font-size:11px;color:var(--dim)}
+  .packbar .bar{height:6px;background:#0f120e;border:1px solid var(--line);margin-bottom:8px}
+  .packbar .bar i{display:block;height:100%;background:var(--green)}
+  .packbar .row{margin-top:6px}
   .rar0{color:#8a8578}.rar1{color:#cfcabb}.rar2{color:#7fc4d8}.rar3{color:#c08ce0}.rar4{color:#e8b34a}
   .btn{display:inline-block;padding:5px 12px;border:1px solid var(--line2);background:var(--panel2);
     color:var(--ink);cursor:pointer;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
@@ -341,7 +348,7 @@
   <!-- INVENTORY -->
   <div class="panel" id="inv"><div class="close">×</div>
     <h2>Field Kit <small id="inv-car"></small></h2>
-    <div class="tabs"><div class="tab on" data-t="gear">Gear</div><div class="tab" data-t="mat">Materials</div>
+    <div class="tabs"><div class="tab on" data-t="all">All</div><div class="tab" data-t="gear">Gear</div><div class="tab" data-t="mat">Materials</div>
       <div class="tab" data-t="aid">Aids</div><div class="tab" data-t="intel">Intel</div></div>
     <div class="pbody" id="inv-body"></div></div>
 
@@ -417,6 +424,7 @@
 <script src="src/interiors.js"></script>
 <script src="src/loot.js"></script>
 <script src="src/player.js"></script>
+<script src="src/pack.js"></script>
 <script src="src/gfx_terrain.js"></script>
 <script src="src/gfx_props.js"></script>
 <script src="src/gfx_actors.js"></script>

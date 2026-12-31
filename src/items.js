@@ -1012,6 +1012,45 @@ VG.ITEMS = [
     stats: { dmg: 0, rate: 0, range: 0, armor: 0, hp: 0, heal: 0, rad: 0, thirst: 0, food: 0 },
     mods: [],
     stack: 5
+  },
+  {
+    id: 'pack_straps',
+    name: 'Cargo Straps',
+    cat: 'misc',
+    rarity: 1,
+    w: 1,
+    val: 60,
+    glyph: '▣',
+    desc: 'Webbing cut from a freight net and sewn to the outside of the pack. More hangs off you than goes in.',
+    stats: { dmg: 0, rate: 0, range: 0, armor: 0, hp: 0, heal: 0, rad: 0, thirst: 0, food: 0 },
+    mods: [],
+    stack: 1
+  },
+  {
+    id: 'pack_frame',
+    name: 'Pack Frame',
+    cat: 'misc',
+    rarity: 2,
+    w: 1,
+    val: 60,
+    glyph: '▣',
+    desc: 'A bent steel frame that puts the weight on your hips. Freight porters swore by them.',
+    stats: { dmg: 0, rate: 0, range: 0, armor: 0, hp: 0, heal: 0, rad: 0, thirst: 0, food: 0 },
+    mods: [],
+    stack: 1
+  },
+  {
+    id: 'pack_rig',
+    name: 'Surveyor Rig',
+    cat: 'misc',
+    rarity: 3,
+    w: 1,
+    val: 60,
+    glyph: '▣',
+    desc: 'Frame, straps and side cases, the way the long survey parties carried it when they went out for a month.',
+    stats: { dmg: 0, rate: 0, range: 0, armor: 0, hp: 0, heal: 0, rad: 0, thirst: 0, food: 0 },
+    mods: [],
+    stack: 1
   }
 
 ];
